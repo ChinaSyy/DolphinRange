@@ -1,0 +1,8 @@
+{
+  "versionCode": 24,
+  "versionName": "1.4.1",
+  "apkUrl": "https://kfbx1.top/DolphinRange-v1.4.1.apk",
+  "sha256": "73e75427fa9571477cbf9b5a09fe4b0bb89237fd46a4da62d3747a9a4da683c0",
+  "sizeBytes": 12146183,
+  "notes": "1. 新增点击检查更新：设置 → 关于 → 版本更新\n2. 下载后自动校验 SHA-256\n3. 修复若干问题"
+}

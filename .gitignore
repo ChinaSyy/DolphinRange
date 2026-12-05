@@ -1,0 +1,33 @@
+# Android / Gradle
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.aab
+*.ap_
+*.dex
+*.class
+local.properties
+
+# 根目录那份 APK 是本地测试用的副本，仓库里只保留 release/site/ 下用于发布的包
+/*.apk
+/*.apk.sha256
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# 第三方研究资料（含反编译代码，不随源码发布）
+reference/
+docs/carstatushelper-code/
+docs/CarStatusHelper-*.zip
+
+# 打包上传用的临时 zip
+release/*.zip
+
+# 日志
+*.log

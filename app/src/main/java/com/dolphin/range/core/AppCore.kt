@@ -1,0 +1,649 @@
+package com.dolphin.range.core
+
+import android.content.Context
+import com.dolphin.range.boot.BootReceiver
+import com.dolphin.range.data.BroadcastSource
+import com.dolphin.range.data.BydSource
+import com.dolphin.range.data.DemoSource
+import com.dolphin.range.data.ManualSource
+import com.dolphin.range.data.ObdSource
+import com.dolphin.range.data.VehicleSource
+import com.dolphin.range.overlay.OverlayService
+import com.dolphin.range.overlay.OverlaySettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+class AppCore(context: Context) {
+    private val appContext = context.applicationContext
+    private val settingsStore = SettingsStore(appContext)
+    private val tripStore = TripStore(appContext)
+    private val chargeStore = ChargeStore(appContext)
+    private val alerts = AlertNotifier(appContext)
+
+    @Volatile private var cfg: AppSettings = settingsStore.load()
+
+    private val engine = RangeEngine(settingsStore, cfg)
+    private val tracker = TripTracker(engine)
+
+    @Volatile private var tripsCache: List<TripRecord> = tripStore.load()
+    private val storedCharges: List<ChargeRecord> = chargeStore.load()
+    @Volatile private var chargesCache: List<ChargeRecord> = storedCharges.filterNot { it.ongoing }
+    @Volatile private var activeCharge: ChargeRecord? = storedCharges.firstOrNull { it.ongoing }
+    @Volatile private var sinceChargeKm = 0f
+    @Volatile private var sinceChargeWh = 0f
+    @Volatile private var sinceChargeSinceMs = 0L
+    @Volatile private var source: VehicleSource = createSource(cfg.sourceType)
+
+    private val _state = MutableStateFlow(UiState())
+    val state = _state.asStateFlow()
+
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val events = _events.asSharedFlow()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var lastTickMs = System.currentTimeMillis()
+    private var lastSoc = -1f
+    private var chargingUntil = 0L
+    private var lastChargeActivityMs = 0L
+    private var chargePersistMs = 0L
+    private var lastChargeSampleMs = 0L
+    private var lowSocAlerted = false
+    private var tempHighAlerted = false
+    private var tempLowAlerted = false
+
+    /** 1~2 km 的短行程先攒着，下一趟来了一起保存。 */
+    private var pendingShortTrip: TripRecord? = null
+
+    init {
+        source.start()
+        BootReceiver.setEnabled(appContext, cfg.autoStartEnabled)
+        OverlaySettingsStore.mirror(appContext, cfg.overlayEnabled, cfg.overlayOpacity, cfg.overlayForeground)
+        expireStaleCharge()
+        recomputeSinceCharge()
+        if (cfg.overlayEnabled) OverlayService.start(appContext)
+        publish(engine.snapshot(), source.reading.value, System.currentTimeMillis())
+        scope.launch {
+            while (isActive) {
+                // 车速、电耗要跟仪表同步，250ms 汇总一次，四条/秒。
+                delay(TICK_MS)
+                runCatching { tick() }.onFailure {
+                    _state.value = _state.value.copy(sourceStatus = "运行异常：${it.message ?: "未知"}")
+                }
+            }
+        }
+    }
+
+    fun currentSettings(): AppSettings = cfg
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val old = cfg
+        val new = transform(old)
+        if (new == old) return
+        cfg = new
+        settingsStore.save(new)
+
+        if (old.overlayEnabled != new.overlayEnabled) {
+            if (new.overlayEnabled) {
+                OverlayService.start(appContext)
+                // 当前正在 App 界面里，新浮窗先藏起来，退出后再出现。
+                OverlayService.setVisibleForApp(appContext, hidden = true)
+            } else {
+                OverlayService.stop(appContext)
+            }
+        } else if (new.overlayEnabled &&
+            (old.overlayOpacity != new.overlayOpacity || old.overlayForeground != new.overlayForeground)
+        ) {
+            // 透明度 / 后台方式可以直接下发给正在运行的浮窗，不必重启服务。
+            OverlayService.applySettingsAtRuntime(appContext, new.overlayOpacity, new.overlayForeground)
+        }
+        OverlaySettingsStore.mirror(appContext, new.overlayEnabled, new.overlayOpacity, new.overlayForeground)
+        if (old.autoStartEnabled != new.autoStartEnabled) {
+            BootReceiver.setEnabled(appContext, new.autoStartEnabled)
+        }
+
+        val now = System.currentTimeMillis()
+        if (old.sourceType != new.sourceType) {
+            // 切换数据源前先保存当前行程，避免丢失。
+            tracker.commit(now, old, old.sourceType, engine.snapshot().socPct)?.let { saveTrip(it) }
+            switchSource(new.sourceType)
+        } else {
+            if (old.capacityKwh != new.capacityKwh && engine.learnedKm() < 1f) {
+                // 首次选择车型版本时，让基准电耗跟随电池版本默认值。
+                engine.resetLearning()
+            }
+            when (new.sourceType) {
+                SourceType.MANUAL -> (source as? ManualSource)?.refresh(new)
+                SourceType.OBD -> {
+                    if (old.obdPollMs != new.obdPollMs ||
+                        old.obdSocPid != new.obdSocPid ||
+                        old.obdSpeedPid != new.obdSpeedPid ||
+                        old.obdTempPid != new.obdTempPid ||
+                        old.obdSocScale != new.obdSocScale
+                    ) {
+                        (source as? ObdSource)?.reconfigure()
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        val reading = source.reading.value
+        val snap = if (reading.valid) engine.update(reading, new, now) else engine.recalc(new, now)
+        publish(snap, reading, now)
+    }
+
+    fun setSource(type: SourceType) {
+        updateSettings { it.copy(sourceType = type) }
+    }
+
+    fun connectObd(device: BtDeviceInfo) {
+        val oldType = cfg.sourceType
+        cfg = cfg.copy(
+            sourceType = SourceType.OBD,
+            obdAddress = device.address,
+            obdName = device.name
+        )
+        settingsStore.save(cfg)
+        if (oldType != SourceType.OBD) {
+            switchSource(SourceType.OBD)
+        } else {
+            (source as? ObdSource)?.connect(device.address)
+        }
+        _events.tryEmit("正在连接 ${device.name}")
+        _state.value = _state.value.copy(sourceType = SourceType.OBD, settings = cfg)
+    }
+
+    fun disconnectObd() {
+        (source as? ObdSource)?.disconnect()
+        _events.tryEmit("已断开 OBD")
+    }
+
+    fun refreshPairedDevices() {
+        val list = ObdSource.pairedDevices()
+        _state.value = _state.value.copy(obdPaired = list)
+    }
+
+    fun finishTrip() {
+        val now = System.currentTimeMillis()
+        val soc = engine.snapshot().socPct
+        val record = tracker.commit(now, cfg, cfg.sourceType, soc)
+        if (record != null) {
+            saveTrip(record)
+        } else {
+            _events.tryEmit("本次行程太短，未保存")
+        }
+        publish(engine.recalc(cfg, now), source.reading.value, now)
+    }
+
+    fun clearTrips() {
+        tripStore.clear()
+        tripsCache = emptyList()
+        recomputeSinceCharge()
+        _state.value = _state.value.copy(trips = tripsCache)
+        _events.tryEmit("行程记录已清空")
+    }
+
+    /** 手动结束本次充电并保存。 */
+    fun finishChargeNow() {
+        val current = activeCharge
+        if (current == null) {
+            _events.tryEmit("当前没有进行中的充电")
+            return
+        }
+        val now = System.currentTimeMillis()
+        val soc = engine.snapshot().socPct
+        finishCharge(now, soc, current)
+        _events.tryEmit("本次充电已保存")
+        publish(engine.recalc(cfg, now), source.reading.value, now)
+    }
+
+    fun clearCharges() {
+        chargeStore.clear()
+        chargesCache = emptyList()
+        activeCharge = null
+        recomputeSinceCharge()
+        _state.value = _state.value.copy(charges = chargesCache, activeCharge = null)
+        _events.tryEmit("充电记录已清空")
+    }
+
+    fun resetLearning() {
+        engine.resetLearning()
+        engine.resetTripTrend()
+        _events.tryEmit("预测学习数据已重置")
+        publish(engine.recalc(cfg, System.currentTimeMillis()), source.reading.value, System.currentTimeMillis())
+    }
+
+    fun resetDemo() {
+        (source as? DemoSource)?.reset()
+        val soc = source.reading.value.socPct ?: 72f
+        tracker.reset(System.currentTimeMillis(), soc)
+        _events.tryEmit("演示行程已重置")
+    }
+
+    private fun tick() {
+        val now = System.currentTimeMillis()
+        val dt = ((now - lastTickMs) / 1000f).coerceIn(0.2f, 5f)
+        lastTickMs = now
+
+        val cfgNow = cfg
+        val reading = source.reading.value
+        // 手动输入没有实时数据流，不能按「30 秒没更新」判为断开。
+        val stale = cfgNow.sourceType != SourceType.MANUAL && reading.valid &&
+            reading.timestampMs > 0L && now - reading.timestampMs > 30_000L
+        if (!reading.valid || stale) {
+            _state.value = _state.value.copy(
+                sourceType = cfgNow.sourceType,
+                sourceStatus = if (stale) "数据已中断 · 请检查连接" else reading.status,
+                connected = false,
+                settings = cfgNow
+            )
+            return
+        }
+
+        val snap = engine.update(reading, cfgNow, now)
+        val speed = (reading.speedKmh ?: 0f).coerceIn(0f, 220f)
+        val soc = snap.socPct
+        val distance = speed * dt / 3600f
+
+        var energyWh = 0f
+        when {
+            // 瞬时功率偶尔会有尖峰，先夹到物理合理范围再积分。
+            reading.powerKw != null ->
+                energyWh = reading.powerKw.coerceIn(-40f, 150f) * dt * 1000f / 3600f
+            cfgNow.sourceType.providesRealVehicleData() &&
+                lastSoc >= 0f && soc < lastSoc - 0.0001f && speed > 0.5f -> {
+                val dSoc = (lastSoc - soc).coerceAtMost(2f)
+                energyWh = cfgNow.capacityKwh * cfgNow.sohPct / 100f * dSoc * 10f
+            }
+            speed > 0.5f -> energyWh = snap.consumptionWhKm * distance
+        }
+        val hvacEnergyWh = snap.hvacKw * dt * 1000f / 3600f
+
+        // 真实的充电功率优先；没有功率时退回 SOC 上升判断。
+        val realCharging = (reading.chargePowerKw ?: 0f) > 0.2f
+        val socRiseCharging = lastSoc >= 0f && soc > lastSoc + 0.35f && speed < 2f
+        val chargingNow = cfgNow.sourceType.providesRealVehicleData() &&
+            speed < 2f && (realCharging || socRiseCharging)
+        if (chargingNow) {
+            tracker.commit(now, cfgNow, cfgNow.sourceType, soc)?.let { saveTrip(it) }
+            chargingUntil = now + 45_000L
+            trackCharge(now, cfgNow, reading, soc)
+        } else {
+            maybeFinishCharge(now, soc, speed)
+            if (cfgNow.sourceType != SourceType.MANUAL &&
+                (speed > 1f || (reading.powerKw ?: 0f) > 0.3f)
+            ) {
+                tracker.add(
+                    distanceKm = distance,
+                    energyWh = energyWh,
+                    hvacEnergyWh = hvacEnergyWh,
+                    speedKmh = speed,
+                    tempC = snap.ambientC,
+                    soc = soc,
+                    nowMs = now,
+                    dtSec = dt,
+                    cfg = cfgNow,
+                    source = cfgNow.sourceType,
+                    learningEnabled = cfgNow.sourceType.providesRealVehicleData(),
+                    // 250ms 内位移小于 1 米时基本是车速噪声，只更新均速/温度，不记里程。
+                    skipShort = distance < 0.001f,
+                    carTotalKwh = reading.carTotalKwh
+                )
+            }
+        }
+
+        lastSoc = soc
+
+        val chargingActive = realCharging || now < chargingUntil || activeCharge != null
+        checkAlerts(cfgNow, snap, chargingActive)
+
+        if (now > chargingUntil && activeCharge == null) {
+            tracker.maybeAutoCommit(now, cfgNow, cfgNow.sourceType, soc)?.let { saveTrip(it) }
+        }
+
+        publish(snap, reading, now)
+    }
+
+    private fun trackCharge(
+        now: Long,
+        cfg: AppSettings,
+        reading: VehicleReading,
+        soc: Float
+    ) {
+        lastChargeActivityMs = now
+        val power = reading.chargePowerKw?.takeIf { it > 0.2f }
+        val current = activeCharge
+        if (current == null) {
+            activeCharge = ChargeRecord(
+                id = now,
+                startMs = now,
+                endMs = now,
+                startSoc = soc,
+                endSoc = soc,
+                energyKwh = 0f,
+                peakPowerKw = power,
+                source = cfg.sourceType,
+                ongoing = true,
+                samples = listOfNotNull(power?.let { ChargeSample(soc, it, now) })
+            )
+            chargePersistMs = 0L
+            lastChargeSampleMs = now
+        } else {
+            val endSoc = maxOf(current.endSoc, soc)
+            // 充电功率对时间积分，得到「桩端实际灌进电池的度数」。
+            // 只在两次采样间隔 ≤10 秒时累加，避免 App 被系统挂起后把空档当成满功率。
+            val dtH = if (lastChargeSampleMs > 0L) {
+                (now - lastChargeSampleMs) / 3_600_000f
+            } else {
+                0f
+            }
+            val deliveredWh = if (power != null && dtH in 0f..(10f / 3600f)) {
+                current.deliveredWh + power * dtH * 1000f
+            } else {
+                current.deliveredWh
+            }
+            val lastSample = current.samples.lastOrNull()
+            val addSample = power != null && (
+                lastSample == null ||
+                    now - lastSample.atMs >= 60_000L ||
+                    soc - lastSample.socPct >= 1f
+                )
+            val samples = if (addSample) {
+                (current.samples + ChargeSample(soc, power, now)).takeLast(180)
+            } else {
+                current.samples
+            }
+            activeCharge = current.copy(
+                endMs = now,
+                endSoc = endSoc,
+                energyKwh = chargeEnergyKwh(cfg, current.startSoc, endSoc),
+                peakPowerKw = listOfNotNull(current.peakPowerKw, power).maxOrNull(),
+                source = cfg.sourceType,
+                deliveredWh = deliveredWh,
+                samples = samples
+            )
+            lastChargeSampleMs = now
+        }
+        if (now - chargePersistMs >= 30_000L) {
+            persistCharges()
+            chargePersistMs = now
+        }
+    }
+
+    private fun maybeFinishCharge(now: Long, soc: Float, speed: Float) {
+        val current = activeCharge ?: return
+        // 进程重启后先给 20 分钟宽限，避免刚恢复就误判充电结束。
+        if (lastChargeActivityMs == 0L) {
+            lastChargeActivityMs = now
+            return
+        }
+        val idleMs = now - lastChargeActivityMs
+        if (speed > 3f || idleMs > 20 * 60_000L) {
+            finishCharge(now, soc, current)
+        }
+    }
+
+    private fun finishCharge(now: Long, soc: Float, current: ChargeRecord) {
+        val endSoc = maxOf(current.endSoc, soc)
+        val record = current.copy(
+            endMs = now,
+            endSoc = endSoc,
+            energyKwh = chargeEnergyKwh(cfg, current.startSoc, endSoc),
+            ongoing = false
+        )
+        activeCharge = null
+        lastChargeActivityMs = 0L
+        if (record.socAdded >= 0.8f || record.energyKwh >= 0.3f) {
+            chargesCache = (listOf(record) + chargesCache).take(100)
+        }
+        persistCharges()
+        // 充电结束＝「自上次充电以来」重新计数。
+        recomputeSinceCharge()
+    }
+
+    /** 以最近一次充电结束时刻为起点，汇总之后的行程（已保存 + 正在进行的）。 */
+    private fun recomputeSinceCharge() {
+        val since = chargesCache.maxByOrNull { it.endMs }?.endMs ?: 0L
+        sinceChargeSinceMs = since
+        var km = 0f
+        var wh = 0f
+        for (t in tripsCache) {
+            if (t.startMs >= since) {
+                km += t.distanceKm
+                wh += t.energyWh
+            }
+        }
+        sinceChargeKm = km
+        sinceChargeWh = wh
+    }
+
+    private fun chargeEnergyKwh(cfg: AppSettings, startSoc: Float, endSoc: Float): Float =
+        (cfg.capacityKwh * cfg.sohPct / 100f * ((endSoc - startSoc) / 100f)).coerceAtLeast(0f)
+
+    private fun persistCharges() {
+        chargeStore.save(listOfNotNull(activeCharge) + chargesCache)
+    }
+
+    private fun expireStaleCharge() {
+        val current = activeCharge ?: return
+        val now = System.currentTimeMillis()
+        if (now - current.endMs <= 12 * 3_600_000L) return
+        activeCharge = null
+        val record = current.copy(
+            energyKwh = chargeEnergyKwh(cfg, current.startSoc, current.endSoc),
+            ongoing = false
+        )
+        if (record.socAdded >= 0.8f || record.energyKwh >= 0.3f) {
+            chargesCache = (listOf(record) + chargesCache).take(100)
+        }
+        persistCharges()
+    }
+
+    private fun checkAlerts(cfg: AppSettings, snap: RangeSnapshot, charging: Boolean) {
+        val real = cfg.sourceType.providesRealVehicleData()
+        if (!real) {
+            lowSocAlerted = false
+            tempHighAlerted = false
+            tempLowAlerted = false
+            return
+        }
+
+        if (!cfg.alertLowSocEnabled) {
+            lowSocAlerted = false
+        } else if (!charging && snap.socPct <= AlertNotifier.LOW_SOC_PCT) {
+            if (!lowSocAlerted) {
+                alerts.lowSoc(snap.socPct.toInt())
+                lowSocAlerted = true
+            }
+        } else if (snap.socPct > AlertNotifier.LOW_SOC_PCT + 5f || charging) {
+            lowSocAlerted = false
+        }
+
+        val temp = snap.batteryC
+        if (!cfg.alertBatteryTempEnabled || temp == null) {
+            tempHighAlerted = false
+            tempLowAlerted = false
+            return
+        }
+        if (temp >= AlertNotifier.TEMP_HIGH_C) {
+            if (!tempHighAlerted) {
+                alerts.batteryTemp(temp.toInt())
+                tempHighAlerted = true
+            }
+        } else if (temp < AlertNotifier.TEMP_HIGH_C - 3) {
+            tempHighAlerted = false
+        }
+        if (temp <= AlertNotifier.TEMP_LOW_C) {
+            if (!tempLowAlerted) {
+                alerts.batteryTemp(temp.toInt())
+                tempLowAlerted = true
+            }
+        } else if (temp > AlertNotifier.TEMP_LOW_C + 4) {
+            tempLowAlerted = false
+        }
+    }
+
+    private fun publish(snap: RangeSnapshot, reading: VehicleReading, now: Long) {
+        val tripDistance = tracker.distanceKm
+        val tripEnergy = tracker.energyWh.coerceAtLeast(0f)
+        // 短行程里 Z 字积分很容易被几个尖峰带偏。完全按 BYDMate 的 computeKwh：
+        //  1) 车机累计电表差（车机自己的口径）；
+        //  2) SOC 差 × 容量；
+        //  3) 都没有时才用逐秒积分。
+        val bydEnergy = tracker.bydmateEnergyWh(cfg, snap.socPct)
+        val robustEnergy = bydEnergy?.first ?: tripEnergy
+        val energyFromCar = bydEnergy?.second == true
+        val tripConsumption = if (tripDistance > 0.3f) {
+            (robustEnergy / tripDistance).coerceIn(0f, 500f)
+        } else {
+            snap.consumptionWhKm
+        }
+        val stale = reading.timestampMs > 0L && now - reading.timestampMs > 30_000L
+        val connected = when (cfg.sourceType) {
+            SourceType.DEMO, SourceType.MANUAL -> true
+            SourceType.OBD, SourceType.BROADCAST, SourceType.BYD -> reading.valid && !stale
+        }
+
+        // 车机 BMS 直接给的剩余电量优先；超出物理范围就当没读到，回退到「容量 × SOC」。
+        val carRemain = reading.carRemainKwh
+            ?.takeIf { it > 0.2f && it <= cfg.capacityKwh * 1.2f + 1f }
+
+        _state.value = UiState(
+            ready = true,
+            sourceType = cfg.sourceType,
+            sourceStatus = reading.status,
+            connected = connected,
+            rangeKm = snap.rangeKm,
+            lowKm = snap.lowKm,
+            highKm = snap.highKm,
+            socPct = snap.socPct,
+            ratedRangeKm = snap.ratedRangeKm,
+            carRangeKm = reading.carRangeKm,
+            usableKwh = snap.usableKwh,
+            remainingKwh = carRemain ?: snap.remainingKwh,
+            remainingFromCar = carRemain != null,
+            carSohPct = reading.carSohPct,
+            consumptionWhKm = snap.consumptionWhKm,
+            tripConsumptionWhKm = tripConsumption,
+            tripEnergyFromCar = energyFromCar,
+            carConsumptionWhKm = reading.carConsumptionWhKm,
+            carTripEnergyWh = reading.carTripEnergyWh,
+            powerKw = reading.powerKw,
+            speedKmh = snap.speedKmh,
+            ambientC = snap.ambientC,
+            cabinC = reading.cabinTempC,
+            cabinIsSetpoint = reading.cabinIsSetpoint,
+            batteryC = snap.batteryC,
+            hvacKw = snap.hvacKw,
+            chargePowerKw = reading.chargePowerKw,
+            chargeRemainMin = reading.chargeRemainMin,
+            chargeGunConnected = reading.chargeGunConnected,
+            tirePressureKpa = reading.tirePressureKpa,
+            activeCharge = activeCharge,
+            charges = chargesCache,
+            confidence = snap.confidence,
+            uncertaintyPct = snap.uncertaintyPct,
+            trend = snap.trend,
+            trendDeltaKm = snap.trendDeltaKm,
+            timeRemainingMin = snap.timeRemainingMin,
+            tripDistanceKm = tripDistance,
+            tripEnergyWh = tripEnergy,
+            tripDurationMs = tracker.durationMs(now),
+            tripAvgSpeed = tracker.avgSpeed(),
+            charging = (reading.chargePowerKw ?: 0f) > 0.2f ||
+                now < chargingUntil || activeCharge != null,
+            learnedBaseWhKm = engine.learnedBase(),
+            learnedKm = engine.learnedKm(),
+            settings = cfg,
+            trips = tripsCache,
+            sinceChargeKm = sinceChargeKmForDisplay(tripDistance),
+            sinceChargeWh = sinceChargeWhForDisplay(robustEnergy),
+            sinceChargeSinceMs = sinceChargeSinceMs,
+            obdPaired = _state.value.obdPaired
+        )
+    }
+
+    /** 已保存行程的汇总 + 正在进行且开始于上次充电之后的这一趟。 */
+    private fun sinceChargeKmForDisplay(activeTripKm: Float): Float =
+        sinceChargeKm + if (tracker.startMs > 0L && tracker.startMs >= sinceChargeSinceMs) activeTripKm else 0f
+
+    private fun sinceChargeWhForDisplay(activeTripWh: Float): Float =
+        sinceChargeWh + if (tracker.startMs > 0L && tracker.startMs >= sinceChargeSinceMs) activeTripWh else 0f
+
+    private fun saveTrip(record: TripRecord) {
+        // 内部采集提到 250ms 后 1 km 就会产生一条记录，太碎；
+        // 短于 1 km 的行程直接丢，1~2 km 的并入下一条，避免行程列表被碎片刷屏。
+        if (record.distanceKm < 1f) return
+        if (record.distanceKm < 2f) {
+            pendingShortTrip = pendingShortTrip?.let { mergeTrips(it, record) } ?: record
+            return
+        }
+        pendingShortTrip?.let {
+            tripStore.add(it)
+            pendingShortTrip = null
+        }
+        tripStore.add(record)
+        tripsCache = tripStore.load()
+        recomputeSinceCharge()
+        _events.tryEmit(
+            String.format(
+                Locale.US,
+                "行程已保存 · %.1f km",
+                record.distanceKm
+            )
+        )
+    }
+
+    /** 两段短行程拼成一段：里程、电量、SOC 连续，均速按加权平均。 */
+    private fun mergeTrips(a: TripRecord, b: TripRecord): TripRecord {
+        val dist = a.distanceKm + b.distanceKm
+        val dur = (b.endMs - a.startMs).coerceAtLeast(1L)
+        return a.copy(
+            endMs = b.endMs,
+            distanceKm = dist,
+            energyWh = a.energyWh + b.energyWh,
+            socEnd = b.socEnd,
+            avgSpeedKmh = if (dur > 0L) (dist / (dur / 3_600_000f)).coerceIn(0f, 220f) else 0f,
+            tempC = (a.tempC + b.tempC) / 2f
+        )
+    }
+
+    private fun switchSource(type: SourceType) {
+        val now = System.currentTimeMillis()
+        activeCharge?.let { finishCharge(now, engine.snapshot().socPct, it) }
+        runCatching { source.stop() }
+        source = createSource(type)
+        source.start()
+        lastSoc = -1f
+        chargingUntil = 0L
+        engine.resetTripTrend()
+        val soc = source.reading.value.socPct ?: engine.snapshot().socPct
+        tracker.reset(System.currentTimeMillis(), soc)
+    }
+
+    private fun createSource(type: SourceType): VehicleSource = when (type) {
+        SourceType.DEMO -> DemoSource { cfg.capacityKwh }
+        SourceType.MANUAL -> ManualSource(cfg)
+        SourceType.OBD -> ObdSource(appContext) { cfg }
+        SourceType.BROADCAST -> BroadcastSource(appContext)
+        SourceType.BYD -> BydSource(appContext)
+    }
+
+    private companion object {
+        /** App 汇总周期：车速、电耗四条/秒，和车机仪表同步。 */
+        const val TICK_MS = 250L
+    }
+}
+
+/** OBD / 广播 / BYD 直读都来自真实车辆，可用于行程与学习。 */
+private fun SourceType.providesRealVehicleData(): Boolean =
+    this == SourceType.OBD || this == SourceType.BROADCAST || this == SourceType.BYD

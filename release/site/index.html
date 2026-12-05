@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海豚续航 · 下载</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0B0F14;
+    --card: #121A22;
+    --line: #23303C;
+    --text: #E8EEF4;
+    --muted: #8FA3B3;
+    --teal: #2ED3B0;
+    --green: #37D67A;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1200px 600px at 50% -10%, #12242a 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 32px 16px 56px;
+  }
+  main { width: 100%; max-width: 620px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #2ED3B0, #1E7F86);
+    display: grid; place-items: center; font-size: 18px;
+  }
+  h1 { font-size: 24px; margin: 0; letter-spacing: .5px; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 20px;
+    margin-bottom: 14px;
+  }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pill {
+    font-size: 12px; padding: 3px 9px; border-radius: 999px;
+    background: rgba(46, 211, 176, .12); color: var(--teal);
+    border: 1px solid rgba(46, 211, 176, .3);
+  }
+  .btn {
+    display: block; margin: 18px 0 10px;
+    background: linear-gradient(135deg, #2ED3B0, #23B99B);
+    color: #05201c; text-decoration: none; text-align: center;
+    font-weight: 700; font-size: 17px;
+    padding: 15px 18px; border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(46, 211, 176, .18);
+  }
+  .btn:active { transform: translateY(1px); }
+  .meta { color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+  h2 { font-size: 15px; margin: 0 0 10px; color: var(--text); }
+  ul { margin: 0; padding-left: 18px; color: #C9D6E2; font-size: 13.5px; line-height: 1.9; }
+  code {
+    display: block; margin-top: 12px; padding: 11px 12px;
+    background: #0B1218; border: 1px solid var(--line); border-radius: 10px;
+    color: #9FB3C4; font-size: 11.5px; line-height: 1.6;
+    word-break: break-all; font-family: ui-monospace, Consolas, monospace;
+  }
+  ol { margin: 0; padding-left: 20px; color: #C9D6E2; font-size: 13.5px; line-height: 2; }
+  footer { color: #5F7181; font-size: 12px; text-align: center; margin-top: 18px; line-height: 1.8; }
+  .dot { color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <div class="logo">🐬</div>
+    <h1>海豚续航</h1>
+  </div>
+  <p class="sub">2021 款比亚迪海豚 · 动态续航预估</p>
+
+  <section class="card">
+    <div class="row">
+      <span class="pill">v1.4.1</span>
+      <span class="meta"><span class="dot">●</span> 最新版本</span>
+    </div>
+    <a class="btn" href="./DolphinRange-v1.4.1.apk">下载 APK · 11.6 MB</a>
+    <p class="meta">
+      安装前请在系统设置里允许「安装未知应用」。<br>
+      App 内：设置 → 关于 → 版本更新 → 检查更新。
+    </p>
+    <code>SHA-256<br>73e75427fa9571477cbf9b5a09fe4b0bb89237fd46a4da62d3747a9a4da683c0</code>
+  </section>
+
+  <section class="card">
+    <h2>这个版本改了什么</h2>
+    <ul>
+      <li>新增「检查更新」：点一下才联网，有新版直接下载</li>
+      <li>下载后自动校验 SHA-256，校验不过不安装</li>
+      <li>首页新增「自上次充电」：里程、耗电、平均电耗</li>
+      <li>充电页新增充电曲线与损耗估算</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>安装步骤</h2>
+    <ol>
+      <li>下载 APK 并打开</li>
+      <li>如果提示「不允许安装」，去系统设置打开「允许来自此来源」</li>
+      <li>返回安装器，确认安装</li>
+    </ol>
+  </section>
+
+  <footer>
+    只读工具，不修改车辆、不联网上传数据。<br>
+    续航为算法估算，请以车辆仪表为准。
+  </footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "versionCode": 24,
+  "versionName": "1.4.1",
+  "apkUrl": "https://你的域名/DolphinRange-v1.4.1.apk",
+  "sha256": "把 APK 的 SHA256 填在这里（小写）",
+  "sizeBytes": 0,
+  "notes": "1. 新增点击检查更新\n2. 修复若干问题"
+}
