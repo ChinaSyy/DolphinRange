@@ -15,8 +15,6 @@ class SettingsStore(context: Context) {
             sohPct = prefs.getFloat("soh", d.sohPct),
             reservePct = prefs.getFloat("reserve", d.reservePct),
             manualTempC = prefs.getFloat("manual_temp", d.manualTempC),
-            manualHvacKw = prefs.getFloat("manual_hvac", d.manualHvacKw),
-            hvacOn = prefs.getBoolean("hvac_on", d.hvacOn),
             manualSoc = prefs.getFloat("manual_soc", d.manualSoc),
             manualSpeed = prefs.getFloat("manual_speed", d.manualSpeed),
             learningRate = prefs.getFloat("learning_rate", d.learningRate),
@@ -43,8 +41,6 @@ class SettingsStore(context: Context) {
             .putFloat("soh", s.sohPct)
             .putFloat("reserve", s.reservePct)
             .putFloat("manual_temp", s.manualTempC)
-            .putFloat("manual_hvac", s.manualHvacKw)
-            .putBoolean("hvac_on", s.hvacOn)
             .putFloat("manual_soc", s.manualSoc)
             .putFloat("manual_speed", s.manualSpeed)
             .putFloat("learning_rate", s.learningRate)

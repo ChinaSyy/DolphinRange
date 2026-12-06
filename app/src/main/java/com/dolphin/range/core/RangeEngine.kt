@@ -8,8 +8,8 @@ import kotlin.math.sqrt
  * 续航预测引擎。
  *
  * 思路：
- *  1. 用「最近真实行驶数据」学习一个归一化基准电耗 baseWhKm（20°C、50km/h、无空调）。
- *  2. 预测时按当前温度、车速、空调功率把基准电耗还原成当前工况电耗。
+ *  1. 用「最近真实行驶数据」学习一个归一化基准电耗 baseWhKm（20°C、50km/h）。
+ *  2. 预测时按当前温度、车速把基准电耗还原成当前工况电耗。
  *  3. 剩余电量 = 额定容量 × SOH × SOC（不扣保留电量）。
  *  4. 可用续航 = 额定容量 × SOH × (SOC - 保留电量) / 当前工况电耗；同时给出不确定度区间。
  */
@@ -83,14 +83,11 @@ class RangeEngine(
         val soc = (reading.socPct ?: current.socPct.takeIf { it > 0f } ?: cfg.manualSoc)
             .coerceIn(0f, 100f)
 
-        // 只有数据源真的给出空调功率时才计入电耗；读不到就当 0，不做任何估算。
-        val hvacKw = reading.hvacKw?.coerceIn(0f, 5f) ?: 0f
-
+        // 只按温度和车速修正电耗，不引入任何空调相关估算。
         val vPred = if (filteredSpeed > 5f) max(filteredSpeed, 30f) else 30f
         val fT = tempFactor(filteredTemp)
         val fV = speedFactor(vPred)
-        val consumption = (baseWhKm * fT * fV + hvacKw * 1000f / max(vPred, 20f))
-            .coerceIn(50f, 400f)
+        val consumption = (baseWhKm * fT * fV).coerceIn(50f, 400f)
 
         val usable = (cfg.capacityKwh * cfg.sohPct / 100f *
             (soc - cfg.reservePct).coerceAtLeast(0f) / 100f)
@@ -145,7 +142,6 @@ class RangeEngine(
             speedKmh = filteredSpeed,
             ambientC = ambient,
             batteryC = reading.batteryTempC,
-            hvacKw = hvacKw,
             confidence = confidence,
             uncertaintyPct = rel * 100f,
             trend = trend.toList(),
@@ -159,14 +155,12 @@ class RangeEngine(
     fun learn(
         distanceKm: Float,
         energyWh: Float,
-        hvacEnergyWh: Float,
         avgTempC: Float,
         avgSpeedKmh: Float,
         learningRate: Float
     ) {
         if (distanceKm < 0.5f || energyWh <= 0f) return
-        val baseEnergy = (energyWh - hvacEnergyWh).coerceAtLeast(energyWh * 0.35f)
-        val cons = baseEnergy / distanceKm
+        val cons = energyWh / distanceKm
         if (cons !in 35f..400f) return
 
         val norm = cons / (tempFactor(avgTempC) * speedFactor(avgSpeedKmh.coerceIn(15f, 130f)))

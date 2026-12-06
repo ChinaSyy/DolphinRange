@@ -1,8 +1,8 @@
 {
-  "versionCode": 28,
-  "versionName": "1.4.5",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.5/DolphinRange-v1.4.5.apk",
-  "sha256": "584693b7590584a3ac88fa074fa64e5072c32036ea4533bf6eb90114e70707a6",
-  "sizeBytes": 11536863,
-  "notes": "1. 下载提速：先并行测速，自动选最快的地址\n2. 4 线程分段下载，单线被限速时明显变快\n3. 分段失败自动退回单线程\n4. 下载时显示实时速度"
+  "versionCode": 29,
+  "versionName": "1.4.6",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.6/DolphinRange-v1.4.6.apk",
+  "sha256": "55633a2acb12d35c69854845c6b3d408c295800b69b7801c33ed48379b7578ba",
+  "sizeBytes": 11722662,
+  "notes": "1. 去掉空调功率，续航只按车外温度和车速修正\n2. 去掉车内温度，删除车内温度探测页\n3. 首页「环境温度」改为「车外温度」，直读时显示空调开关状态\n4. 电池健康度与满电容量合并为「可用容量」\n5. 设置页说明文字同步更新"
 }

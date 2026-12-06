@@ -19,8 +19,7 @@ import org.json.JSONObject
  * 约定：
  *   action = com.dolphin.range.VEHICLE_DATA
  *   extras = soc(Float), speed(Float), power(Float), ambient(Float),
- *            cabin_temp(Float), car_consumption(Float), battery_temp(Float),
- *            hvac_kw(Float), hvac(Boolean)
+ *            car_consumption(Float), battery_temp(Float), hvac(Boolean)
  *   或者 extras = json(String)：{"soc":68,"speed":60,"power":8}
  *
  * 测试命令：
@@ -72,10 +71,8 @@ class BroadcastSource(private val context: Context) : VehicleSource {
                 speedKmh = speed?.coerceIn(0f, 220f),
                 powerKw = num("power"),
                 ambientTempC = num("ambient") ?: num("temp"),
-                cabinTempC = num("cabin_temp") ?: num("cabinTemp") ?: num("cabin"),
                 carConsumptionWhKm = num("car_consumption") ?: num("carConsumption"),
                 batteryTempC = num("battery_temp") ?: num("batteryTemp"),
-                hvacKw = num("hvac_kw") ?: num("hvacKw"),
                 hvacOn = when (val h = intent.extras?.get("hvac")) {
                     is Boolean -> h
                     is Number -> h.toInt() != 0

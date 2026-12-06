@@ -39,7 +39,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * 悬浮窗：在其他应用（导航、音乐等）上层显示动态续航、车内外温度。
+ * 悬浮窗：在其他应用（导航、音乐等）上层显示动态续航、电耗和电池温度。
  *
  * 只读展示，不拦截其他区域触摸；可拖动、点击回到 App、右上角关闭。
  * 需要 SYSTEM_ALERT_WINDOW 权限，由设置页 / 首页的「浮窗」按钮申请。

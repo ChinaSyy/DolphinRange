@@ -20,8 +20,6 @@ data class AppSettings(
     val sohPct: Float = 100f,
     val reservePct: Float = 5f,
     val manualTempC: Float = 22f,
-    val manualHvacKw: Float = 0.8f,
-    val hvacOn: Boolean = true,
     val manualSoc: Float = 68f,
     val manualSpeed: Float = 50f,
     val learningRate: Float = 0.6f,
@@ -68,10 +66,6 @@ data class VehicleReading(
     val powerKw: Float? = null,
     val batteryTempC: Float? = null,
     val ambientTempC: Float? = null,
-    /** 车内温度。优先是实测舱温（0x44D00010），读不到时退回空调设定温度。 */
-    val cabinTempC: Float? = null,
-    /** true 表示 [cabinTempC] 其实是空调设定值，不是实测舱温，UI 要如实标注。 */
-    val cabinIsSetpoint: Boolean = false,
     /** 车机自己统计的平均电耗（Wh/km），BYD 直读取「近 50 km」。 */
     val carConsumptionWhKm: Float? = null,
     /**
@@ -90,8 +84,8 @@ data class VehicleReading(
     val carRemainKwh: Float? = null,
     /** 车机上报的电池健康度（SOH，%）。 */
     val carSohPct: Int? = null,
+    /** 车机上报的空调开关状态（只有车机能提供时才非空），仅用于显示。 */
     val hvacOn: Boolean? = null,
-    val hvacKw: Float? = null,
     /** 车机报告的充电功率（kW），仅 BYD 直读等能提供时非空。 */
     val chargePowerKw: Float? = null,
     /** 车机预计充满剩余分钟数。 */
@@ -124,7 +118,6 @@ data class RangeSnapshot(
     val speedKmh: Float = 0f,
     val ambientC: Float = 22f,
     val batteryC: Float? = null,
-    val hvacKw: Float = 0f,
     val confidence: Confidence = Confidence.LOW,
     val uncertaintyPct: Float = 0f,
     val trend: List<Float> = emptyList(),
@@ -205,11 +198,9 @@ data class UiState(
     val powerKw: Float? = null,
     val speedKmh: Float = 0f,
     val ambientC: Float = 22f,
-    val cabinC: Float? = null,
-    /** true 表示 [cabinC] 是空调设定值而非实测舱温。 */
-    val cabinIsSetpoint: Boolean = false,
     val batteryC: Float? = null,
-    val hvacKw: Float = 0f,
+    /** 车机上报的空调开关状态，读不到为 null。只用于显示，不参与电耗估算。 */
+    val hvacOn: Boolean? = null,
     val chargePowerKw: Float? = null,
     val chargeRemainMin: Int? = null,
     val chargeGunConnected: Boolean? = null,

@@ -148,14 +148,11 @@ fun SettingsScreen(state: UiState, core: AppCore) {
             if (state.sourceType == SourceType.OBD) {
                 item { ObdAdvancedCard(state, core) }
             }
-            if (state.sourceType == SourceType.BYD) {
-                item { CabinProbeCard(state) }
-            }
 
             item { SectionTitle("车型与电池") }
             item { VehicleCard(state, core) }
 
-            item { SectionTitle("环境与空调") }
+            item { SectionTitle("环境与温度") }
             item { EnvironmentCard(state, core) }
 
             item { SectionTitle("显示与浮窗") }
@@ -375,7 +372,7 @@ private fun SourceStatusCard(
             SourceType.BROADCAST -> {
                 Text(
                     text = "广播 action：com.dolphin.range.VEHICLE_DATA\n" +
-                        "支持 soc / speed / power / ambient / battery_temp / hvac_kw，或 json 字段。",
+                        "支持 soc / speed / power / ambient / battery_temp / hvac，或 json 字段。",
                     color = DolphinPalette.Muted,
                     fontSize = 11.5.sp,
                     lineHeight = 15.sp
@@ -584,33 +581,8 @@ private fun EnvironmentCard(state: UiState, core: AppCore) {
             accent = DolphinPalette.Amber,
             onValueChange = { v -> core.updateSettings { it.copy(manualTempC = v) } }
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("空调", color = DolphinPalette.TextSecondary, fontSize = 14.5.sp)
-                Text("手动模式下参与电耗计算", color = DolphinPalette.Muted, fontSize = 11.5.sp)
-            }
-            Switch(
-                checked = s.hvacOn,
-                onCheckedChange = { v -> core.updateSettings { it.copy(hvacOn = v) } },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = DolphinPalette.Bg,
-                    checkedTrackColor = DolphinPalette.Teal,
-                    uncheckedThumbColor = DolphinPalette.Muted,
-                    uncheckedTrackColor = DolphinPalette.Surface2
-                )
-            )
-        }
-        if (s.hvacOn) {
-            LabeledSlider(
-                label = "空调功率",
-                valueText = "${fmt(s.manualHvacKw, 1)} kW",
-                value = s.manualHvacKw,
-                range = 0f..3f,
-                onValueChange = { v -> core.updateSettings { it.copy(manualHvacKw = v) } }
-            )
-        }
         Text(
-            text = "当 OBD / 车机广播 / BYD 直读提供环境温度或空调状态时，优先使用车辆数据。",
+            text = "车外温度取自车机外温传感器；手动模式下用这里的设定值。续航只按温度和车速修正。",
             color = DolphinPalette.Muted,
             fontSize = 11.5.sp,
             lineHeight = 15.sp
@@ -636,7 +608,7 @@ private fun AlgorithmCard(state: UiState, core: AppCore, onReset: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "基准电耗按 20°C、50km/h、无空调归一化。仅 OBD / 车机广播 / BYD 直读的真实数据参与学习，" +
+            text = "基准电耗按 20°C、50km/h 归一化。仅 OBD / 车机广播 / BYD 直读的真实数据参与学习，" +
                 "每约 5km 更新一次；学习强度越高越跟随最近路况，越低越稳健。",
             color = DolphinPalette.Muted,
             fontSize = 11.5.sp,
@@ -794,12 +766,12 @@ private fun AboutCard() {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "• 首页大数字就是动态续航：按当前温度、车速、空调和学到的电耗实时估算。\n" +
+            text = "• 首页大数字就是动态续航：按当前车外温度、车速和学到的电耗实时估算。\n" +
                 "• 行程页是特斯拉式能耗页：预计里程、平均电耗对比额定值、15/150/300 公里曲线和分段卡片。\n" +
                 "• 行程按「上电 → 下电」分段：中途停车、等红灯不会切断，一次上电跑的都算一段。\n" +
                 "• 低电量、电池温度异常提醒在本机判断，可单独关闭。\n" +
                 "• 平均电耗优先显示车机「近 50 km」统计值，短行程不会再用几个采样点硬算。\n" +
-                "• 车内温度读车机实测舱温（FID 0x3D800030，BYDMate 在 DiLink 3.0 起验证过）；读不到时退回空调设定值并标注「空调设定值」。空调关着时该字段可能不刷新，打开空调再看。\n" +
+                "• 车外温度取自车机外温传感器，手动模式用设定值。\n" +
                 "• 设置页顶部的「退出应用后显示续航浮窗」就是浮窗总开关，打开后导航等应用上层会显示续航、当前电耗和电池温度；需要系统悬浮窗权限。\n" +
                 "• 回到本应用时浮窗会自动隐藏，退到桌面或其他应用后再出现；点浮窗空白处可回到本应用。\n" +
                 "• 浮窗为浅色底、黑色字，背景不透明度可调（文字始终清晰）。\n" +

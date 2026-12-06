@@ -276,7 +276,6 @@ class AppCore(context: Context) {
             }
             speed > 0.5f -> energyWh = snap.consumptionWhKm * distance
         }
-        val hvacEnergyWh = snap.hvacKw * dt * 1000f / 3600f
 
         // 真实的充电功率优先；没有功率时退回 SOC 上升判断。
         val realCharging = (reading.chargePowerKw ?: 0f) > 0.2f
@@ -295,7 +294,6 @@ class AppCore(context: Context) {
                 tracker.add(
                     distanceKm = distance,
                     energyWh = energyWh,
-                    hvacEnergyWh = hvacEnergyWh,
                     speedKmh = speed,
                     tempC = snap.ambientC,
                     soc = soc,
@@ -537,10 +535,8 @@ class AppCore(context: Context) {
             powerKw = reading.powerKw,
             speedKmh = snap.speedKmh,
             ambientC = snap.ambientC,
-            cabinC = reading.cabinTempC,
-            cabinIsSetpoint = reading.cabinIsSetpoint,
             batteryC = snap.batteryC,
-            hvacKw = snap.hvacKw,
+            hvacOn = reading.hvacOn,
             chargePowerKw = reading.chargePowerKw,
             chargeRemainMin = reading.chargeRemainMin,
             chargeGunConnected = reading.chargeGunConnected,

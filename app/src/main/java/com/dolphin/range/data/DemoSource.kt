@@ -29,8 +29,6 @@ class DemoSource(private val capacityKwh: () -> Float) : VehicleSource {
             powerKw = 1.6f,
             batteryTempC = 24f,
             ambientTempC = 16f,
-            cabinTempC = 22f,
-            hvacKw = 0.5f,
             valid = true,
             status = "演示数据 · 城市/高速循环",
             source = SourceType.DEMO
@@ -99,8 +97,8 @@ class DemoSource(private val capacityKwh: () -> Float) : VehicleSource {
         val roadLoad = 1.2f + 0.02f * speed + 0.000012f * speed * speed * speed
         val accelPower = 1500f * accel * (speed / 3.6f) / 1000f
         val regen = if (accelPower < 0f) accelPower * 0.35f else accelPower
-        val hvac = 0.5f + 0.08f * sin(elapsed / 37f)
-        val power = (roadLoad + regen + hvac).coerceIn(-18f, 130f)
+        val aux = 0.5f + 0.08f * sin(elapsed / 37f)
+        val power = (roadLoad + regen + aux).coerceIn(-18f, 130f)
         lastPower = power
 
         val cap = max(capacityKwh(), 10f)
@@ -125,8 +123,6 @@ class DemoSource(private val capacityKwh: () -> Float) : VehicleSource {
             powerKw = lastPower,
             batteryTempC = batteryTemp,
             ambientTempC = 16f,
-            cabinTempC = 22f + 1.5f * sin(elapsed / 50f),
-            hvacKw = 0.5f,
             valid = true,
             status = status,
             source = SourceType.DEMO,

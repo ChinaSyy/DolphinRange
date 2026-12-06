@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 手动数据源：用户在首页拖动 SOC / 车速 / 温度 / 空调功率。
+ * 手动数据源：用户在首页拖动 SOC / 车速 / 车外温度。
  */
 class ManualSource(initial: AppSettings) : VehicleSource {
     override val type = SourceType.MANUAL
@@ -28,9 +28,6 @@ class ManualSource(initial: AppSettings) : VehicleSource {
         speedKmh = s.manualSpeed,
         powerKw = null,
         ambientTempC = s.manualTempC,
-        cabinTempC = s.manualTempC,
-        hvacKw = if (s.hvacOn) s.manualHvacKw else 0f,
-        hvacOn = s.hvacOn,
         valid = true,
         status = "手动输入 · 可在首页调整",
         source = SourceType.MANUAL,

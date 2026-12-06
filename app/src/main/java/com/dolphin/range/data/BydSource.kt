@@ -84,7 +84,6 @@ class BydSource(context: Context) : VehicleSource {
         charging = null
         tyre = null
         power = null
-        runCatching { BydCabinProbe.detach() }
         _reading.value = _reading.value.copy(valid = false, status = "已停止")
     }
 
@@ -113,17 +112,6 @@ class BydSource(context: Context) : VehicleSource {
         power = runCatching { getInstance(SDK_POWER, ctx) }.getOrNull()
 
         _reading.value = _reading.value.copy(status = "BYD 车机 SDK 已连接，正在读取…")
-        runCatching {
-            val map = buildMap {
-                statistic?.let { put("statistic", it to ctx) }
-                ac?.let { put("ac", it to ctx) }
-                speed?.let { put("speed", it to ctx) }
-                charging?.let { put("charging", it to ctx) }
-                tyre?.let { put("tyre", it to ctx) }
-                power?.let { put("power", it to ctx) }
-            }
-            BydCabinProbe.attachDevices(map)
-        }
     }
 
     private fun getInstance(className: String, ctx: Context): Any {
@@ -196,22 +184,10 @@ class BydSource(context: Context) : VehicleSource {
             ?: if (speedKmh != null && speedKmh <= 1f) 0f else null
 
         val batteryTemp = batteryTempC()
+        // 车外温度：保留显示，不参与电耗估算。
         val ambient = callInt(ac, "getTemprature", AC_TEMPERATURE_OUT)
             ?.toFloat()
             ?.takeIf { it in -40f..60f }
-        // 车内温度：BYDMate 开源项目在 DiLink 3.0/4.0/5.x 上验证过的字段
-        // Ac.AC_TEMP_INSIDE = 1031798832 = 0x3D800030，设备号 1000（AC 域）。
-        // 同一批字段里 0x40400010（开关）、0x40400028（设定）、0x40400038（车外）
-        // 已在本车实车日志中对上，所以这个号段的读法是可信的。
-        // 读不到时退回空调设定温度，并用 cabinIsSetpoint 如实标注，绝不冒充舱温。
-        val realCabin = rawInt(ac, DEV_AC, FID_AC_TEMP_INSIDE)
-            ?.takeIf { it in -50..80 }
-            ?.toFloat()
-        val setpoint = callInt(ac, "getTemprature", AC_TEMPERATURE_MAIN)
-            ?.toFloat()
-            ?.takeIf { it in -10f..50f }
-        val cabin = realCabin ?: setpoint
-        val cabinIsSetpoint = realCabin == null && setpoint != null
         val hvacOn = callInt(ac, "getAcStartState") == AC_POWER_ON
 
         // 充电设备是可选的：部分 DiLink 版本没有充电功率或剩余时间。
@@ -259,15 +235,12 @@ class BydSource(context: Context) : VehicleSource {
             powerKw = powerKw,
             batteryTempC = batteryTemp,
             ambientTempC = ambient,
-            cabinTempC = cabin,
-            cabinIsSetpoint = cabinIsSetpoint,
             carConsumptionWhKm = last50?.times(10f),
             carTotalKwh = carTotalKwh,
             carRemainKwh = carRemainKwh,
             carSohPct = carSohPct,
             carTripEnergyWh = carTripEnergyWh,
             hvacOn = hvacOn,
-            hvacKw = null,
             chargePowerKw = chargePower,
             chargeRemainMin = remainMin,
             chargeGunConnected = gunConnected,
@@ -436,8 +409,6 @@ class BydSource(context: Context) : VehicleSource {
         private const val DEV_STATISTIC = 1014
         private const val DEV_AC = 1000
         private const val DEV_POWER = 1005
-        /** Ac.AC_TEMP_INSIDE：车内实测温度（BYDMate 在 DiLink 3.0 起验证过）。 */
-        private const val FID_AC_TEMP_INSIDE = 0x3D800030
         /** Power.POWER_BATTERY_REMAIN_ELECTRICITY：BMS 直接上报的剩余电量（kWh，float）。 */
         private const val FID_BATTERY_REMAIN = 0x34A00010
         /** Statistic.STATISTIC_BATTERY_HEALTHY_INDEX：电池 SOH（%）。 */
@@ -452,7 +423,6 @@ class BydSource(context: Context) : VehicleSource {
         private const val FID_GUN_CONNECT_STATE = 876609586 // 0x34400032
 
         private const val AC_POWER_ON = 1
-        private const val AC_TEMPERATURE_MAIN = 1
         private const val AC_TEMPERATURE_OUT = 4
 
         @Volatile private var availability: Boolean? = null

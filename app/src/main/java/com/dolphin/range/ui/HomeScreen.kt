@@ -387,35 +387,24 @@ private fun StatsGrid(state: UiState) {
                 sub = "实时车速"
             )
             StatTile(
-                label = "车内温度",
-                value = if (state.connected) state.cabinC?.roundToInt()?.toString() ?: "—" else "—",
-                unit = if (state.connected && state.cabinC != null) "°C" else "",
-                accent = DolphinPalette.Amber,
-                modifier = Modifier.weight(1f),
-                sub = when {
-                    !state.connected -> "等待车辆数据"
-                    state.cabinC == null -> "车机未提供"
-                    state.cabinIsSetpoint -> "空调设定值"
-                    state.sourceType == SourceType.BYD -> "车机实测舱温"
-                    state.sourceType == SourceType.DEMO -> "演示舱温"
-                    else -> "手动输入温度"
-                }
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatTile(
-                label = "环境温度",
+                label = "车外温度",
                 value = if (state.connected) state.ambientC.roundToInt().toString() else "—",
                 unit = if (state.connected) "°C" else "",
                 accent = if (state.ambientC < 5f) DolphinPalette.Blue else DolphinPalette.Amber,
                 modifier = Modifier.weight(1f),
                 sub = when {
                     !state.connected -> "等待车辆数据"
-                    state.sourceType == SourceType.BYD -> "车机外温传感器"
-                    state.hvacKw > 0.05f -> "空调开启"
-                    else -> "空调关闭"
+                    state.sourceType == SourceType.BYD -> "车机外温" + when (state.hvacOn) {
+                        true -> " · 空调开"
+                        false -> " · 空调关"
+                        null -> ""
+                    }
+                    state.sourceType == SourceType.DEMO -> "演示数据"
+                    else -> "手动输入"
                 }
             )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatTile(
                 label = "电池温度",
                 value = if (state.connected) state.batteryC?.roundToInt()?.toString() ?: "—" else "—",
@@ -424,21 +413,11 @@ private fun StatsGrid(state: UiState) {
                 modifier = Modifier.weight(1f),
                 sub = if (state.batteryC == null) "车机未提供" else "BMS 平均温度"
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatTile(
-                label = "电池健康度",
-                value = state.carSohPct?.toString() ?: "—",
-                unit = if (state.carSohPct != null) "%" else "",
-                accent = DolphinPalette.Green,
-                modifier = Modifier.weight(1f),
-                sub = if (state.carSohPct != null) "车机 BMS 上报" else "车机未提供"
-            )
-            StatTile(
-                label = "满电容量",
+                label = "可用容量",
                 value = fmt(state.settings.capacityKwh * (state.carSohPct ?: state.settings.sohPct.roundToInt()) / 100f, 1),
                 unit = "kWh",
-                accent = DolphinPalette.Teal,
+                accent = DolphinPalette.Green,
                 modifier = Modifier.weight(1f),
                 sub = "${fmt(state.settings.capacityKwh, 1)} × ${state.carSohPct ?: state.settings.sohPct.roundToInt()}%"
             )
@@ -657,37 +636,5 @@ private fun ManualControls(state: UiState, core: AppCore) {
             accent = DolphinPalette.Amber,
             onValueChange = { v -> core.updateSettings { it.copy(manualTempC = v) } }
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("空调", color = DolphinPalette.TextSecondary, fontSize = 14.5.sp)
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = if (s.hvacOn) "开启" else "关闭",
-                color = if (s.hvacOn) DolphinPalette.Teal else DolphinPalette.Muted,
-                fontSize = 13.5.sp
-            )
-            Spacer(Modifier.width(8.dp))
-            Switch(
-                checked = s.hvacOn,
-                onCheckedChange = { v -> core.updateSettings { it.copy(hvacOn = v) } },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = DolphinPalette.Bg,
-                    checkedTrackColor = DolphinPalette.Teal,
-                    uncheckedThumbColor = DolphinPalette.Muted,
-                    uncheckedTrackColor = DolphinPalette.Surface2
-                )
-            )
-        }
-        if (s.hvacOn) {
-            LabeledSlider(
-                label = "空调功率",
-                valueText = "${fmt(s.manualHvacKw, 1)} kW",
-                value = s.manualHvacKw,
-                range = 0f..3f,
-                onValueChange = { v -> core.updateSettings { it.copy(manualHvacKw = v) } }
-            )
-        }
     }
 }

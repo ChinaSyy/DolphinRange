@@ -28,7 +28,6 @@ class TripTracker(private val engine: RangeEngine) {
 
     private var learnKm = 0f
     private var learnEnergyWh = 0f
-    private var learnHvacWh = 0f
     private var learnSpeedWeighted = 0f
     private var learnTempWeighted = 0f
     private var learnSec = 0f
@@ -36,7 +35,6 @@ class TripTracker(private val engine: RangeEngine) {
     fun add(
         distanceKm: Float,
         energyWh: Float,
-        hvacEnergyWh: Float,
         speedKmh: Float,
         tempC: Float,
         soc: Float,
@@ -57,7 +55,6 @@ class TripTracker(private val engine: RangeEngine) {
             if (learningEnabled) {
                 learnKm += distanceKm
                 learnEnergyWh += energyWh
-                learnHvacWh += hvacEnergyWh
             }
         }
         if (distanceKm <= 0.00001f && speedKmh < 0.5f && !skipShort) return
@@ -205,7 +202,6 @@ class TripTracker(private val engine: RangeEngine) {
             engine.learn(
                 distanceKm = learnKm,
                 energyWh = learnEnergyWh,
-                hvacEnergyWh = learnHvacWh,
                 avgTempC = learnTempWeighted / learnSec,
                 avgSpeedKmh = if (learnSec > 0f) learnSpeedWeighted / learnSec else 40f,
                 learningRate = cfg.learningRate
@@ -217,7 +213,6 @@ class TripTracker(private val engine: RangeEngine) {
     private fun clearLearning() {
         learnKm = 0f
         learnEnergyWh = 0f
-        learnHvacWh = 0f
         learnSpeedWeighted = 0f
         learnTempWeighted = 0f
         learnSec = 0f
