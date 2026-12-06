@@ -31,6 +31,13 @@ class RangeEngine(
     private var lastTrendMs = 0L
     private var current = RangeSnapshot()
 
+    /** 显示用续航：在原始估算后面再加一层慢速平滑，接近主流车机的「表显续航」手感。 */
+    private var shownRange = -1f
+    private var shownMs = 0L
+    private var shownSource: SourceType? = null
+    private var shownSig = ""
+    private var shownConsumption = -1f
+
     init {
         val saved = store.loadModel()
         if (saved != null && saved.baseWhKm in 40f..300f) {
@@ -68,7 +75,8 @@ class RangeEngine(
         lastReading = reading
 
         val rawSpeed = (reading.speedKmh ?: 0f).coerceIn(0f, 220f)
-        val speedAlpha = (dt / 2.5f).coerceIn(0.12f, 1f)
+        // 车速平滑窗口拉长到 ~25 秒：车机表显续航不会跟着瞬时车速跳。
+        val speedAlpha = (dt / 25f).coerceIn(0.02f, 1f)
         if (firstUpdate) {
             filteredSpeed = rawSpeed
             filteredTemp = reading.ambientTempC ?: cfg.manualTempC
@@ -78,7 +86,7 @@ class RangeEngine(
         }
 
         val ambient = (reading.ambientTempC ?: cfg.manualTempC).coerceIn(-35f, 55f)
-        filteredTemp += (ambient - filteredTemp) * (dt / 8f).coerceIn(0.05f, 1f)
+        filteredTemp += (ambient - filteredTemp) * (dt / 60f).coerceIn(0.01f, 1f)
 
         val soc = (reading.socPct ?: current.socPct.takeIf { it > 0f } ?: cfg.manualSoc)
             .coerceIn(0f, 100f)
@@ -102,6 +110,47 @@ class RangeEngine(
         // 稳定值：完全按 SOC × 满电标称续航，像特斯拉仪表一样不随工况跳动。
         val rated = (cfg.ratedFullKm * soc / 100f).coerceIn(0f, 999f)
 
+        // ---- 表显续航平滑 ----
+        // 主流车机的续航是个「慢变量」：往下跟着真实消耗走，往上恢复得非常慢，
+        // 不会因为松一脚电门就跳回几十公里。这里先低通，再做变化率限制。
+        val sig = "${cfg.capacityKwh}|${cfg.sohPct}|${cfg.reservePct}"
+        val socRise = current.socPct > 0f && soc > current.socPct + 0.8f
+        val changedSource = shownSource != null && shownSource != reading.source
+        val bigJump = shownRange >= 0f && shownRange - range > 25f
+        // 手动模式是拖滑块预览，必须即时跟手；真实车辆数据才做慢速平滑。
+        val manualPreview = reading.source == SourceType.MANUAL
+        val snap = shownRange < 0f || changedSource || sig != shownSig || socRise || bigJump || manualPreview
+        if (snap) {
+            shownRange = range
+        } else {
+            val elapsed = ((nowMs - shownMs) / 1000f).coerceIn(0f, 30f)
+            // 向下约 25 秒时间常数，向上约 90 秒；恢复慢是刻意的。
+            val tau = if (range > shownRange) 90f else 25f
+            var next = shownRange + (range - shownRange) * (elapsed / tau).coerceIn(0f, 1f)
+            // 变化率上限：下降最快 ~4.8 km/min（220km/h 也跟得上），上升最快 ~0.7 km/min。
+            next = if (next < shownRange) {
+                max(next, shownRange - 0.08f * elapsed)
+            } else {
+                min(next, shownRange + 0.012f * elapsed)
+            }
+            // 停着不动时续航不往上爬（车机上也是这个观感）。
+            if (next > shownRange && filteredSpeed < 2f) next = shownRange
+            shownRange = next
+        }
+        shownMs = nowMs
+        shownSource = reading.source
+        shownSig = sig
+        val shown = shownRange.coerceIn(0f, 999f)
+
+        // 平均电耗同样慢一点，避免首页数字跟着车速跳。
+        val consShown = if (shownConsumption < 0f) {
+            consumption
+        } else {
+            shownConsumption + (consumption - shownConsumption) *
+                (dt / 30f).coerceIn(0f, 1f)
+        }
+        shownConsumption = consShown
+
         val isDemo = reading.source == SourceType.DEMO
         val relC = (sqrt(variance) / baseWhKm).coerceIn(0.035f, 0.22f)
         val rel = if (isDemo) {
@@ -109,8 +158,8 @@ class RangeEngine(
         } else {
             (relC * (1f + 1.0f / (1f + learnedKm / 120f))).coerceIn(0.05f, 0.24f)
         }
-        val low = (range * (1f - rel)).coerceAtLeast(0f)
-        val high = range * (1f + rel)
+        val low = (shown * (1f - rel)).coerceAtLeast(0f)
+        val high = shown * (1f + rel)
 
         val confidence = when {
             isDemo -> Confidence.HIGH
@@ -121,23 +170,23 @@ class RangeEngine(
 
         if (nowMs - lastTrendMs >= 8_000L) {
             lastTrendMs = nowMs
-            trend.addLast(range)
+            trend.addLast(shown)
             while (trend.size > 90) trend.removeFirst()
         }
 
-        val timeMin = if (range > 0f && filteredSpeed > 3f) {
-            (range / filteredSpeed * 60f).toInt().coerceIn(0, 24 * 60)
+        val timeMin = if (shown > 0f && filteredSpeed > 3f) {
+            (shown / filteredSpeed * 60f).toInt().coerceIn(0, 24 * 60)
         } else 0
 
         current = RangeSnapshot(
-            rangeKm = range,
+            rangeKm = shown,
             lowKm = low,
             highKm = high,
             socPct = soc,
             ratedRangeKm = rated,
             usableKwh = usable,
             remainingKwh = remaining,
-            consumptionWhKm = consumption,
+            consumptionWhKm = consShown,
             powerKw = reading.powerKw,
             speedKmh = filteredSpeed,
             ambientC = ambient,
@@ -178,6 +227,8 @@ class RangeEngine(
         baseWhKm = defaultBaseWhKm(store.load().capacityKwh)
         variance = (baseWhKm * 0.10f) * (baseWhKm * 0.10f)
         learnedKm = 0f
+        shownRange = -1f
+        shownConsumption = -1f
         store.clearModel()
         store.saveModel(LearnedModel(baseWhKm, variance, learnedKm))
     }

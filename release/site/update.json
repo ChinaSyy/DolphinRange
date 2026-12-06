@@ -1,8 +1,8 @@
 {
-  "versionCode": 29,
-  "versionName": "1.4.6",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.6/DolphinRange-v1.4.6.apk",
-  "sha256": "55633a2acb12d35c69854845c6b3d408c295800b69b7801c33ed48379b7578ba",
-  "sizeBytes": 11722662,
-  "notes": "1. 去掉空调功率，续航只按车外温度和车速修正\n2. 去掉车内温度，删除车内温度探测页\n3. 首页「环境温度」改为「车外温度」，直读时显示空调开关状态\n4. 电池健康度与满电容量合并为「可用容量」\n5. 设置页说明文字同步更新"
+  "versionCode": 30,
+  "versionName": "1.4.7",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.7/DolphinRange-v1.4.7.apk",
+  "sha256": "db43dd010a6825a1697b48f1b9e91bf13fa3ec53b44b63f2f640474e0df1caa1",
+  "sizeBytes": 11471327,
+  "notes": "1. 续航表显改为缓慢跟随：松电门、减速不会突然跳回几十公里\n2. 停车时续航不再往上爬\n3. 车速、温度参与估算的窗口拉长，数字更稳\n4. 充电、切换数据源、改电池设置时立即刷新\n5. 手动模式仍然即时跟手"
 }
