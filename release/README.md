@@ -54,8 +54,9 @@ https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.2/DolphinRange-v
 - `sha256` 必须和 APK 完全一致，不一致时 App 会删除文件并报「校验失败」。
 - `sizeBytes` 写 0 表示不校验大小。
 
-`raw.githubusercontent.com` 走 CDN，`main` 分支持续缓存约 5 分钟，
-所以推送后清单不会立刻更新，等几分钟再点「检查更新」即可。
+`raw.githubusercontent.com` 走 CDN，`main` 分支持续缓存约 5 分钟；
+`ghfast.top` / `gh-proxy.com` 自己还有一层缓存，推送后可能再晚几分钟才更新。
+所以发版后过几分钟再点「检查更新」，看到旧版本号属正常，等一会儿重试即可。
 （不要让同一个版本号反复替换 APK——换了包就一定要升 `versionCode`，
 否则缓存窗口里可能读到旧的 SHA，下载会卡在「文件大小不一致」。）
 
