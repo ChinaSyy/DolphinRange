@@ -8,14 +8,19 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 手动「检查更新」。
@@ -102,7 +107,8 @@ object UpdateChecker {
     suspend fun download(
         context: Context,
         info: UpdateInfo,
-        onProgress: (Float) -> Unit
+        onProgress: (Float) -> Unit,
+        onSpeed: (Float) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             require(isAllowedUrl(info.apkUrl)) { "下载地址必须是 https" }
@@ -110,10 +116,24 @@ object UpdateChecker {
             val target = File(dir, "DolphinRange-${info.versionName}.apk")
             if (target.exists()) target.delete()
 
+            // 先并行试一下每个地址的前 64 KB，按实测速度排序，最快的先下。
+            val probes = probeAll(candidateApkUrls(info.apkUrl))
+            val ordered = probes.filter { it.ok }.sortedByDescending { it.bytes.toDouble() / it.millis } +
+                probes.filterNot { it.ok }
+
             var lastError: Throwable? = null
-            for (candidate in candidateApkUrls(info.apkUrl)) {
+            for (probe in ordered) {
                 try {
-                    downloadFrom(candidate, target, info, onProgress)
+                    target.delete()
+                    val total = probe.total.takeIf { it > 0 } ?: info.sizeBytes
+                    try {
+                        downloadMulti(probe.url, target, total, onProgress, onSpeed)
+                    } catch (t: Throwable) {
+                        // 代理不认 Range、或某一段断了，就退回单线程重下一次。
+                        onProgress(0f)
+                        target.delete()
+                        downloadSequential(probe.url, target, total, onProgress, onSpeed)
+                    }
                     lastError = null
                     break
                 } catch (t: Throwable) {
@@ -151,45 +171,217 @@ object UpdateChecker {
         return list
     }
 
-    private fun downloadFrom(
-        url: String,
-        target: File,
-        info: UpdateInfo,
-        onProgress: (Float) -> Unit
-    ) {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20_000
-            readTimeout = 60_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", USER_AGENT)
-            setRequestProperty("Accept", "application/octet-stream")
+    private data class Probe(
+        val url: String,
+        val total: Long,
+        val bytes: Long,
+        val millis: Long,
+        val ok: Boolean
+    )
+
+    /** 并行测速：各地址同时拉 64 KB，谁快用谁。连不上的排到最后。 */
+    private suspend fun probeAll(urls: List<String>): List<Probe> = coroutineScope {
+        urls.map { url -> async(Dispatchers.IO) { probe(url) } }.awaitAll()
+    }
+
+    private fun probe(url: String): Probe {
+        val started = System.currentTimeMillis()
+        val conn = open(url).apply {
+            connectTimeout = 4_000
+            readTimeout = 6_000
+            setRequestProperty("Range", "bytes=0-${PROBE_BYTES - 1}")
+            setRequestProperty("Accept-Encoding", "identity")
         }
-        try {
+        var bytes = 0L
+        var total = 0L
+        return try {
             val code = conn.responseCode
-            require(code in 200..299) { "下载失败（HTTP $code）" }
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
+            require(code in 200..299) { "HTTP $code" }
+            total = if (code == HttpURLConnection.HTTP_PARTIAL) {
+                parseContentRangeTotal(conn.getHeaderField("Content-Range"))
+            } else {
+                conn.contentLengthLong
+            }
+            val buffer = ByteArray(16 * 1024)
             conn.inputStream.use { input ->
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var copied = 0L
-                    var lastReport = 0L
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n <= 0) break
-                        output.write(buffer, 0, n)
-                        copied += n
-                        if (total > 0 && copied - lastReport > 512 * 1024) {
-                            lastReport = copied
-                            onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
-                        }
-                    }
+                while (bytes < PROBE_BYTES) {
+                    val want = minOf(buffer.size.toLong(), PROBE_BYTES - bytes).toInt()
+                    val n = input.read(buffer, 0, want)
+                    if (n <= 0) break
+                    bytes += n
                 }
             }
-            onProgress(1f)
+            Probe(url, total, bytes, (System.currentTimeMillis() - started).coerceAtLeast(1), bytes > 0)
+        } catch (t: Throwable) {
+            Probe(url, 0L, 0L, (System.currentTimeMillis() - started).coerceAtLeast(1), false)
         } finally {
             conn.disconnect()
         }
     }
+
+    private fun parseContentRangeTotal(header: String?): Long =
+        header?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: 0L
+
+    /**
+     * 多线程分段下载：把文件切成 2~4 段同时拉，单连接被限速时能明显变快。
+     * 服务器不支持 Range 就抛异常，由上层退回单线程。
+     */
+    private suspend fun downloadMulti(
+        url: String,
+        target: File,
+        total: Long,
+        onProgress: (Float) -> Unit,
+        onSpeed: (Float) -> Unit
+    ) = coroutineScope {
+        val chunkCount = when {
+            total <= 0L -> 1
+            total >= 4L * 1024 * 1024 -> 4
+            total >= 2L * 1024 * 1024 -> 2
+            else -> 1
+        }
+        if (chunkCount == 1) {
+            downloadSequential(url, target, total, onProgress, onSpeed)
+            return@coroutineScope
+        }
+
+        RandomAccessFile(target, "rw").use { it.setLength(total) }
+        val counters = Array(chunkCount) { AtomicLong(0L) }
+        val tracker = ProgressTracker(total, onProgress, onSpeed) {
+            counters.sumOf { c -> c.get() }
+        }
+        val chunkSize = (total + chunkCount - 1) / chunkCount
+        val jobs = (0 until chunkCount).map { index ->
+            val start = index * chunkSize
+            val end = minOf(total - 1, start + chunkSize - 1)
+            async(Dispatchers.IO) {
+                fetchRange(url, target, start, end, counters[index], tracker)
+            }
+        }
+        try {
+            jobs.awaitAll()
+        } catch (t: Throwable) {
+            jobs.forEach { it.cancel() }
+            throw t
+        }
+        val written = counters.sumOf { it.get() }
+        require(written == total) { "分段下载不完整" }
+        tracker.finish()
+    }
+
+    private fun fetchRange(
+        url: String,
+        target: File,
+        start: Long,
+        end: Long,
+        counter: AtomicLong,
+        tracker: ProgressTracker
+    ) {
+        val length = end - start + 1
+        val conn = open(url).apply {
+            connectTimeout = 15_000
+            readTimeout = 45_000
+            setRequestProperty("Range", "bytes=$start-$end")
+            setRequestProperty("Accept-Encoding", "identity")
+        }
+        try {
+            val code = conn.responseCode
+            require(code == HttpURLConnection.HTTP_PARTIAL) { "分段下载不被支持（HTTP $code）" }
+            RandomAccessFile(target, "rw").use { raf ->
+                raf.seek(start)
+                conn.inputStream.use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var written = 0L
+                    while (written < length) {
+                        val want = minOf(buffer.size.toLong(), length - written).toInt()
+                        val n = input.read(buffer, 0, want)
+                        if (n <= 0) break
+                        raf.write(buffer, 0, n)
+                        written += n
+                        counter.set(written)
+                        tracker.tick()
+                    }
+                    require(written == length) { "分段下载中断" }
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun downloadSequential(
+        url: String,
+        target: File,
+        totalHint: Long,
+        onProgress: (Float) -> Unit,
+        onSpeed: (Float) -> Unit
+    ) {
+        val conn = open(url).apply {
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            setRequestProperty("Accept-Encoding", "identity")
+        }
+        try {
+            val code = conn.responseCode
+            require(code in 200..299) { "下载失败（HTTP $code）" }
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: totalHint
+            val counter = AtomicLong(0L)
+            val tracker = ProgressTracker(total, onProgress, onSpeed) { counter.get() }
+            conn.inputStream.use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n <= 0) break
+                        output.write(buffer, 0, n)
+                        counter.addAndGet(n.toLong())
+                        tracker.tick()
+                    }
+                }
+            }
+            tracker.finish()
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** 进度 + 实时速度（字节/秒），多个线程同时写，节流到约每 250ms 一次。 */
+    private class ProgressTracker(
+        private val total: Long,
+        private val onProgress: (Float) -> Unit,
+        private val onSpeed: (Float) -> Unit,
+        private val bytes: () -> Long
+    ) {
+        private var lastMs = System.currentTimeMillis()
+        private var lastBytes = 0L
+        private var lastEmit = 0L
+
+        @Synchronized
+        fun tick() {
+            val now = System.currentTimeMillis()
+            if (now - lastEmit < 250) return
+            lastEmit = now
+            val done = bytes()
+            if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+            val dt = (now - lastMs) / 1000f
+            if (dt >= 0.25f) {
+                onSpeed(((done - lastBytes) / dt).coerceAtLeast(0f))
+                lastMs = now
+                lastBytes = done
+            }
+        }
+
+        @Synchronized
+        fun finish() {
+            onProgress(1f)
+            onSpeed(0f)
+        }
+    }
+
+    private fun open(url: String): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", USER_AGENT)
+        }
 
     /** 打开系统安装器。Android 8 起需要用户先允许「安装未知应用」。 */
     fun install(context: Context, apk: File): Result<Unit> = runCatching {
@@ -276,4 +468,7 @@ object UpdateChecker {
     }
 
     private const val USER_AGENT = "DolphinRange-Updater/1.0"
+
+    /** 测速时每个地址先拉这么多字节。 */
+    private const val PROBE_BYTES = 64 * 1024L
 }

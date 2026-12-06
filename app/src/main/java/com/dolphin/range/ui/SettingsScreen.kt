@@ -831,6 +831,7 @@ private fun UpdateSection() {
     var upToDate by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
+    var speed by remember { mutableStateOf(0f) }
     var apk by remember { mutableStateOf<File?>(null) }
     var needPermission by remember { mutableStateOf(false) }
 
@@ -915,7 +916,10 @@ private fun UpdateSection() {
                     if (downloading) {
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "正在下载… ${(progress * 100).toInt()}%",
+                            buildString {
+                                append("正在下载… ${(progress * 100).toInt()}%")
+                                if (speed > 0f) append(" · ${formatSpeed(speed)}")
+                            },
                             color = DolphinPalette.Teal,
                             fontSize = 12.5.sp
                         )
@@ -975,15 +979,18 @@ private fun UpdateSection() {
                         } else {
                             downloading = true
                             progress = 0f
+                            speed = 0f
                             error = null
                             scope.launch {
-                                UpdateChecker.download(context, current) { progress = it }
+                                UpdateChecker.download(context, current, { progress = it }, { speed = it })
                                     .onSuccess {
                                         downloading = false
+                                        speed = 0f
                                         apk = it
                                     }
                                     .onFailure {
                                         downloading = false
+                                        speed = 0f
                                         error = it.message ?: "下载失败"
                                     }
                             }
@@ -1017,6 +1024,14 @@ private fun UpdateSection() {
 
 private fun formatSize(bytes: Long): String =
     if (bytes <= 0L) "大小未知" else String.format(java.util.Locale.US, "%.1f MB", bytes / 1024f / 1024f)
+
+private fun formatSpeed(bytesPerSecond: Float): String = when {
+    bytesPerSecond >= 1024f * 1024f ->
+        String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSecond / 1024f / 1024f)
+    bytesPerSecond >= 1024f ->
+        String.format(java.util.Locale.US, "%.0f KB/s", bytesPerSecond / 1024f)
+    else -> String.format(java.util.Locale.US, "%.0f B/s", bytesPerSecond)
+}
 
 @Composable
 private fun DeviceDialog(

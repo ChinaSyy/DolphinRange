@@ -81,7 +81,7 @@
 
   <section class="card">
     <div class="row">
-      <span class="pill">v1.4.4</span>
+      <span class="pill">v1.4.5</span>
       <span class="meta"><span class="dot">●</span> 最新版本</span>
     </div>
     <a class="btn" href="../../releases/latest">下载 APK · 11.0 MB</a>
@@ -89,16 +89,17 @@
       安装前请在系统设置里允许「安装未知应用」。<br>
       App 内：设置 → 关于 → 版本更新 → 检查更新。
     </p>
-    <code>SHA-256<br>2cef0edfdfb67b254690356c45b992a655460c258ba358870c0bceb115eca1ea</code>
+    <code>SHA-256<br>584693b7590584a3ac88fa074fa64e5072c32036ea4533bf6eb90114e70707a6</code>
   </section>
 
   <section class="card">
     <h2>这个版本改了什么</h2>
     <ul>
-      <li>检查更新支持多个备用地址，raw.githubusercontent 连不上会自动换</li>
-      <li>超时时间放宽，失败时直接提示原因</li>
-      <li>APK 下载同样支持备用地址</li>
-      <li>浮窗只留电池温度；设置新增「蓝牙共享网络」入口</li>
+      <li>下载提速：先并行测速，自动挑最快的地址</li>
+      <li>4 线程分段下载，单条连接被限速时明显变快</li>
+      <li>分段下载失败会自动退回单线程，不会下不动</li>
+      <li>下载界面显示实时速度</li>
+      <li>检查更新支持多个备用地址与代理</li>
     </ul>
   </section>
 

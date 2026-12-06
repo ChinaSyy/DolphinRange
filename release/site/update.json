@@ -1,8 +1,8 @@
 {
-  "versionCode": 27,
-  "versionName": "1.4.4",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.4/DolphinRange-v1.4.4.apk",
-  "sha256": "2cef0edfdfb67b254690356c45b992a655460c258ba358870c0bceb115eca1ea",
-  "sizeBytes": 11520483,
-  "notes": "1. 检查更新支持多个备用地址，连不上会自动换\n2. 超时时间放宽，失败时提示具体原因\n3. APK 下载同样支持备用地址"
+  "versionCode": 28,
+  "versionName": "1.4.5",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.5/DolphinRange-v1.4.5.apk",
+  "sha256": "584693b7590584a3ac88fa074fa64e5072c32036ea4533bf6eb90114e70707a6",
+  "sizeBytes": 11536863,
+  "notes": "1. 下载提速：先并行测速，自动选最快的地址\n2. 4 线程分段下载，单线被限速时明显变快\n3. 分段失败自动退回单线程\n4. 下载时显示实时速度"
 }
