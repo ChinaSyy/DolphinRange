@@ -1,8 +1,8 @@
 {
-  "versionCode": 30,
-  "versionName": "1.4.7",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.7/DolphinRange-v1.4.7.apk",
-  "sha256": "db43dd010a6825a1697b48f1b9e91bf13fa3ec53b44b63f2f640474e0df1caa1",
-  "sizeBytes": 11471327,
-  "notes": "1. 续航表显改为缓慢跟随：松电门、减速不会突然跳回几十公里\n2. 停车时续航不再往上爬\n3. 车速、温度参与估算的窗口拉长，数字更稳\n4. 充电、切换数据源、改电池设置时立即刷新\n5. 手动模式仍然即时跟手"
+  "versionCode": 31,
+  "versionName": "1.4.8",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.8/DolphinRange-v1.4.8.apk",
+  "sha256": "e91772488975a54f113d0aa8f0c301462869ea3e5e8e477d5a12e65f574dc4fc",
+  "sizeBytes": 11581665,
+  "notes": "1. 导出诊断日志新增系统状态：蓝牙/共享设置、本应用权限、dumpsys tethering、dumpsys bluetooth_manager\n2. logcat 读全部缓冲区，并单独附 system 缓冲区最后 80 行\n3. 报告里直接写明是否持有 TETHER_PRIVILEGED / READ_LOGS\n4. 其余同 1.4.7：续航缓慢跟随、去掉空调功率与车内温度"
 }

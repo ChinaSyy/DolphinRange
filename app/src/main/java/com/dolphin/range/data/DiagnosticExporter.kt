@@ -24,6 +24,7 @@ object DiagnosticExporter {
     fun write(context: Context, state: UiState, out: java.io.OutputStream): Long {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val logcat = runCatching { readLogcat(context) }.getOrDefault("")
+        val systemState = runCatching { readSystemState(context) }.getOrDefault("")
 
         val report = buildString {
             appendLine("海豚续航 诊断日志")
@@ -42,6 +43,9 @@ object DiagnosticExporter {
             appendLine("电池温度：${state.batteryC}")
             appendLine("车速：${state.speedKmh}")
             appendLine("功率：${state.powerKw}")
+            appendLine()
+            appendLine("== 系统状态（定位网络共享用）==")
+            appendLine(if (systemState.isBlank()) "（系统状态读取失败或被限制）" else systemState)
             appendLine()
             appendLine("== logcat（${logcat.length} 字符）==")
             appendLine(if (logcat.isBlank()) "（读不到 logcat，可能被系统限制）" else logcat)
@@ -69,18 +73,90 @@ object DiagnosticExporter {
 
     /**
      * 读系统 logcat。普通 App 只能读自己 uid 的日志，
-     * 所以先试完整缓冲区，再按 uid，最后按本应用 tag 兜底。
+     * 所以先试所有缓冲区，再按 uid，最后按本应用 tag 兜底。
      */
     private fun readLogcat(context: Context): String {
         fun tryExec(vararg cmd: String): String {
             val p = runCatching { Runtime.getRuntime().exec(cmd) }.getOrNull() ?: return ""
             return runCatching { p.inputStream.bufferedReader().readText() }.getOrDefault("")
         }
-        val rich = tryExec("logcat", "-d", "-v", "threadtime")
+        // -b all 把 main/system/crash 都带上：系统服务的共享网络日志通常在 system 缓冲区。
+        val rich = tryExec("logcat", "-b", "all", "-d", "-v", "threadtime")
         if (rich.isNotBlank()) return rich
-        val uid = runCatching { android.os.Process.myUid().toString() }.getOrNull()
-        val byUid = if (uid != null) tryExec("logcat", "-d", "-v", "threadtime", "--uid", uid) else ""
+        val byUid = runCatching {
+            tryExec(
+                "logcat", "-b", "all", "-d", "-v", "threadtime",
+                "--uid", android.os.Process.myUid().toString()
+            )
+        }.getOrDefault("")
         if (byUid.isNotBlank()) return byUid
         return tryExec("logcat", "-d", "-v", "threadtime", "-s", "DolphinRange:*")
+    }
+
+    /**
+     * 网络共享相关的系统状态。
+     * 车机上系统服务日志通常读不到，所以再抓一份 dumpsys / settings，
+     * 至少能看出共享开关当前状态、系统版本和蓝牙服务状态。
+     */
+    private fun readSystemState(context: Context): String {
+        fun execCap(command: String, maxChars: Int = 160_000): String {
+            val p = runCatching {
+                ProcessBuilder("sh", "-c", command)
+                    .redirectErrorStream(true)
+                    .start()
+            }.getOrNull() ?: return ""
+            val sb = StringBuilder()
+            runCatching {
+                p.inputStream.bufferedReader().useLines { lines ->
+                    for (line in lines) {
+                        if (sb.length + line.length + 1 > maxChars) {
+                            sb.appendLine("…（已截断）")
+                            break
+                        }
+                        sb.appendLine(line)
+                    }
+                }
+            }
+            runCatching { p.waitFor() }
+            return sb.toString()
+        }
+
+        fun global(key: String): String = runCatching {
+            android.provider.Settings.Global.getString(context.contentResolver, key)
+        }.getOrNull() ?: "(读不到)"
+
+        val out = StringBuilder()
+        out.appendLine("Android：${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
+        out.appendLine("产品：${Build.PRODUCT} · 指纹：${Build.FINGERPRINT}")
+        out.appendLine("bluetooth_on=${global("bluetooth_on")}")
+        out.appendLine("tether_dun_required=${global("tether_dun_required")}")
+        out.appendLine("tether_enable=${global("tether_enable")}")
+        out.appendLine("tethering_state=${global("tethering_state")}")
+        out.appendLine()
+        out.appendLine("---- 本应用被授予的相关权限 ----")
+        for (perm in listOf(
+            "android.permission.TETHER_PRIVILEGED",
+            "android.permission.BLUETOOTH_PRIVILEGED",
+            "android.permission.READ_LOGS",
+            "android.permission.DUMP"
+        )) {
+            val granted = runCatching {
+                context.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
+            out.appendLine("$perm = $granted")
+        }
+        out.appendLine()
+        out.appendLine("---- dumpsys tethering ----")
+        out.appendLine(execCap("dumpsys tethering").ifBlank { "（被拒绝或没有输出）" })
+        out.appendLine()
+        out.appendLine("---- dumpsys bluetooth_manager ----")
+        out.appendLine(execCap("dumpsys bluetooth_manager").ifBlank { "（被拒绝或没有输出）" })
+        out.appendLine()
+        out.appendLine("---- logcat system 缓冲区（最近 80 行）----")
+        out.appendLine(
+            execCap("logcat -b system -d -v threadtime | tail -n 80", 24_000)
+                .ifBlank { "（不可读）" }
+        )
+        return out.toString()
     }
 }

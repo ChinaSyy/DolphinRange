@@ -61,8 +61,9 @@ fun DiagnosticCard(state: UiState) {
         Text("导出诊断日志", color = DolphinPalette.Text, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "打包车机日志和当前读数，用来定位读不到的字段。" +
-                "建议先让 App 开着跑几分钟再导出；文件会存到系统下载目录或 U 盘。",
+            text = "打包车机日志、系统状态和当前读数。" +
+                "如果是排查某个操作（比如开关一次蓝牙共享网络），先做一遍再马上导出；" +
+                "文件会存到系统下载目录或 U 盘。",
             color = DolphinPalette.Muted,
             fontSize = 11.5.sp,
             lineHeight = 16.sp
