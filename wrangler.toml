@@ -1,8 +1,0 @@
-# Cloudflare Workers 静态资源部署配置
-# 连上 GitHub 仓库后，Cloudflare 会在这个目录里找要发布的文件。
-# 构建命令留空，部署命令用 npx wrangler deploy。
-name = "dolphin-range"
-compatibility_date = "2026-12-01"
-
-[assets]
-directory = "./release/site"

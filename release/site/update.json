@@ -1,8 +1,8 @@
 {
-  "versionCode": 24,
-  "versionName": "1.4.1",
-  "apkUrl": "https://kfbx1.top/DolphinRange-v1.4.1.apk",
-  "sha256": "73e75427fa9571477cbf9b5a09fe4b0bb89237fd46a4da62d3747a9a4da683c0",
-  "sizeBytes": 12146183,
-  "notes": "1. 新增点击检查更新：设置 → 关于 → 版本更新\n2. 下载后自动校验 SHA-256\n3. 修复若干问题"
+  "versionCode": 25,
+  "versionName": "1.4.2",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.2/DolphinRange-v1.4.2.apk",
+  "sha256": "be70c6ce59c99baebec373cb251678760bc7a402aab9d7641d201c8a30838ad8",
+  "sizeBytes": 11520483,
+  "notes": "1. 行程改按上下电分段，中途停车不再切段\n2. 浮窗新增当前电耗，去掉车内温度\n3. 浮窗去掉右侧多余留白\n4. 移除充电页"
 }

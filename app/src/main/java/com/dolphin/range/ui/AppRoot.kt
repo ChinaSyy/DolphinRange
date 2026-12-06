@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -44,7 +43,6 @@ private data class TabItem(val label: String, val icon: ImageVector)
 private val tabs = listOf(
     TabItem("续航", Icons.Filled.Home),
     TabItem("行程", Icons.Filled.List),
-    TabItem("充电", Icons.Filled.Refresh),
     TabItem("设置", Icons.Filled.Settings)
 )
 
@@ -162,7 +160,6 @@ private fun TabContent(
     when (tab) {
         0 -> HomeScreen(state, core, onOpenSettings)
         1 -> TripsScreen(state, core)
-        2 -> ChargingScreen(state, core)
         else -> SettingsScreen(state, core)
     }
 }

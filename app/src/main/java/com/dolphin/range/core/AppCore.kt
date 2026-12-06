@@ -52,6 +52,8 @@ class AppCore(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var lastTickMs = System.currentTimeMillis()
     private var lastSoc = -1f
+    /** 最近一次拿到有效数据的时刻；用来判断「车辆已下电」。 */
+    private var lastDataMs = 0L
     private var chargingUntil = 0L
     private var lastChargeActivityMs = 0L
     private var chargePersistMs = 0L
@@ -240,6 +242,13 @@ class AppCore(context: Context) {
         val stale = cfgNow.sourceType != SourceType.MANUAL && reading.valid &&
             reading.timestampMs > 0L && now - reading.timestampMs > 30_000L
         if (!reading.valid || stale) {
+            // 车辆上电才有数据流：连续一段时间完全没数据，就当作已经下电，
+            // 把「这次上电」的行程收尾。中途停车、等红灯不会切段。
+            if (lastDataMs > 0L && now - lastDataMs >= POWER_OFF_COMMIT_MS) {
+                tracker.commit(now, cfgNow, cfgNow.sourceType, tracker.currentSoc)
+                    ?.let { saveTrip(it) }
+                lastDataMs = 0L
+            }
             _state.value = _state.value.copy(
                 sourceType = cfgNow.sourceType,
                 sourceStatus = if (stale) "数据已中断 · 请检查连接" else reading.status,
@@ -248,6 +257,7 @@ class AppCore(context: Context) {
             )
             return
         }
+        lastDataMs = now
 
         val snap = engine.update(reading, cfgNow, now)
         val speed = (reading.speedKmh ?: 0f).coerceIn(0f, 220f)
@@ -332,8 +342,7 @@ class AppCore(context: Context) {
                 energyKwh = 0f,
                 peakPowerKw = power,
                 source = cfg.sourceType,
-                ongoing = true,
-                samples = listOfNotNull(power?.let { ChargeSample(soc, it, now) })
+                ongoing = true
             )
             chargePersistMs = 0L
             lastChargeSampleMs = now
@@ -351,25 +360,13 @@ class AppCore(context: Context) {
             } else {
                 current.deliveredWh
             }
-            val lastSample = current.samples.lastOrNull()
-            val addSample = power != null && (
-                lastSample == null ||
-                    now - lastSample.atMs >= 60_000L ||
-                    soc - lastSample.socPct >= 1f
-                )
-            val samples = if (addSample) {
-                (current.samples + ChargeSample(soc, power, now)).takeLast(180)
-            } else {
-                current.samples
-            }
             activeCharge = current.copy(
                 endMs = now,
                 endSoc = endSoc,
                 energyKwh = chargeEnergyKwh(cfg, current.startSoc, endSoc),
                 peakPowerKw = listOfNotNull(current.peakPowerKw, power).maxOrNull(),
                 source = cfg.sourceType,
-                deliveredWh = deliveredWh,
-                samples = samples
+                deliveredWh = deliveredWh
             )
             lastChargeSampleMs = now
         }
@@ -641,6 +638,8 @@ class AppCore(context: Context) {
     private companion object {
         /** App 汇总周期：车速、电耗四条/秒，和车机仪表同步。 */
         const val TICK_MS = 250L
+        /** 数据流中断多久算车辆已下电（并给行程收尾）。 */
+        const val POWER_OFF_COMMIT_MS = 3 * 60_000L
     }
 }
 

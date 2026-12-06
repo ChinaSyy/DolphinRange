@@ -151,12 +151,6 @@ data class TripRecord(
         get() = if (distanceKm > 0.01f) energyWh / distanceKm else 0f
 }
 
-data class ChargeSample(
-    val socPct: Float,
-    val powerKw: Float,
-    val atMs: Long
-)
-
 data class BtDeviceInfo(val name: String, val address: String)
 
 /**
@@ -174,9 +168,7 @@ data class ChargeRecord(
     val source: SourceType,
     val ongoing: Boolean = false,
     /** 充电功率对时间的积分（Wh），用来和「容量 × SOC 增量」对比，看充电损耗。 */
-    val deliveredWh: Float = 0f,
-    /** 充电过程采样：SOC + 功率，用来画曲线。 */
-    val samples: List<ChargeSample> = emptyList()
+    val deliveredWh: Float = 0f
 ) {
     val durationMs: Long
         get() = (endMs - startMs).coerceAtLeast(0L)

@@ -32,21 +32,7 @@ class ChargeStore(context: Context) {
                                 SourceType.valueOf(o.optString("source", SourceType.DEMO.name))
                             }.getOrDefault(SourceType.DEMO),
                             ongoing = o.optBoolean("ongoing", false),
-                            deliveredWh = o.optDouble("delivered", 0.0).toFloat(),
-                            samples = o.optJSONArray("samples")?.let { sa ->
-                                buildList {
-                                    for (j in 0 until sa.length()) {
-                                        val p = sa.getJSONArray(j)
-                                        add(
-                                            ChargeSample(
-                                                socPct = p.optDouble(0, 0.0).toFloat(),
-                                                powerKw = p.optDouble(1, 0.0).toFloat(),
-                                                atMs = p.optLong(2)
-                                            )
-                                        )
-                                    }
-                                }
-                            } ?: emptyList()
+                            deliveredWh = o.optDouble("delivered", 0.0).toFloat()
                         )
                     )
                 }
@@ -69,19 +55,6 @@ class ChargeStore(context: Context) {
                     .put("source", r.source.name)
                     .put("ongoing", r.ongoing)
                     .put("delivered", r.deliveredWh.toDouble())
-                    .put(
-                        "samples",
-                        JSONArray().apply {
-                            r.samples.takeLast(120).forEach { s ->
-                                put(
-                                    JSONArray()
-                                        .put(s.socPct.toDouble())
-                                        .put(s.powerKw.toDouble())
-                                        .put(s.atMs)
-                                )
-                            }
-                        }
-                    )
             )
         }
         prefs.edit().putString("items", arr.toString()).apply()

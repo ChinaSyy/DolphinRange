@@ -787,13 +787,11 @@ private fun UpdateSection() {
                 text = when {
                     upToDate -> "已是最新版本"
                     error != null -> error!!
-                    UpdateChecker.MANIFEST_URL.contains("example.com") -> "更新地址还没配置"
                     else -> "只在点击时联网，不上传任何数据"
                 },
                 color = when {
                     error != null -> DolphinPalette.Amber
                     upToDate -> DolphinPalette.Green
-                    UpdateChecker.MANIFEST_URL.contains("example.com") -> DolphinPalette.Amber
                     else -> DolphinPalette.Muted
                 },
                 fontSize = 11.5.sp,
@@ -804,10 +802,6 @@ private fun UpdateSection() {
         TextButton(
             enabled = !checking && !downloading,
             onClick = {
-                if (UpdateChecker.MANIFEST_URL.contains("example.com")) {
-                    error = "更新地址还没配置，先看 release/README.md"
-                    return@TextButton
-                }
                 checking = true
                 upToDate = false
                 error = null

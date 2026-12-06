@@ -18,13 +18,14 @@ import java.security.MessageDigest
 /**
  * 手动「检查更新」。
  *
- * 只有用户点按钮时才会联网，读一份静态 JSON（建议放 Cloudflare Pages / R2），
- * 不上传任何车辆或使用数据。
+ * 只有用户点按钮时才会联网，读仓库里的静态 JSON，不上传任何车辆或使用数据。
+ * 每次发版：APK 传到 GitHub Release，再更新仓库里的 release/site/update.json。
  */
 object UpdateChecker {
 
-    /** 更新清单地址。发布新版本时只需要改这里指向的 JSON，App 不用重装。 */
-    const val MANIFEST_URL = "https://kfbx1.top/update.json"
+    /** 更新清单地址（GitHub 仓库中的静态 JSON，跟着 main 分支走）。 */
+    const val MANIFEST_URL =
+        "https://raw.githubusercontent.com/ChinaSyy/DolphinRange/main/release/site/update.json"
 
     data class UpdateInfo(
         val versionCode: Int,

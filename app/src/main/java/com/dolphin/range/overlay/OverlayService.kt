@@ -27,7 +27,6 @@ import androidx.core.app.NotificationCompat
 import com.dolphin.range.DolphinApp
 import com.dolphin.range.MainActivity
 import com.dolphin.range.R
-import com.dolphin.range.core.SourceType
 import com.dolphin.range.core.UiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -179,7 +178,6 @@ class OverlayService : Service() {
                 setStroke(dp(1.5f), Color.parseColor("#6600A88A"))
             }
             setPadding(dp(24f), dp(18f), dp(24f), dp(21f))
-            minimumWidth = dp(318f)
         }
         applyCardBackground()
 
@@ -374,25 +372,23 @@ class OverlayService : Service() {
             state.sourceStatus.take(20)
         }
 
-        val detail = if (connected && state.charging) "充电中" else ""
+        val detail = buildList {
+            if (connected && state.charging) add("充电中")
+            if (connected && state.tripConsumptionWhKm > 0.1f) {
+                add("${fmt(state.tripConsumptionWhKm / 10f, 1)} kWh/100km")
+            }
+        }.joinToString(" · ")
         detailText?.text = detail
         detailText?.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
 
         val temps = buildList {
             if (connected) {
-                state.cabinC?.let { add("${if (state.cabinIsSetpoint) "设定" else cabinLabel(state.sourceType)} ${it.roundToInt()}°C") }
                 add("车外 ${state.ambientC.roundToInt()}°C")
                 state.batteryC?.let { add("电池 ${it.roundToInt()}°C") }
             }
         }.joinToString(" · ")
         tempText?.text = temps
         tempText?.visibility = if (temps.isEmpty()) View.GONE else View.VISIBLE
-    }
-
-    private fun cabinLabel(source: SourceType): String = when (source) {
-        SourceType.BYD -> "车内"
-        SourceType.DEMO -> "演示舱温"
-        else -> "车内"
     }
 
     // ---------------------------------------------------------------- 行为

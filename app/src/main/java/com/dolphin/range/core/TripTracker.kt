@@ -92,13 +92,20 @@ class TripTracker(private val engine: RangeEngine) {
         // 停车时保留行程，等待自动结束或充电判断。
     }
 
+    /**
+     * 兜底收尾。
+     *
+     * 正常的分段靠「上下电」：一次上电到一次下电算一段，由 AppCore 在数据中断时收尾，
+     * 中途停车、等红灯都不会切断行程。
+     * 这里只在「数据一直在，但车连续停了很久」时保底收一段，避免跨天无限累加。
+     */
     fun maybeAutoCommit(
         nowMs: Long,
         cfg: AppSettings,
         source: SourceType,
         socEnd: Float
     ): TripRecord? {
-        if (distanceKm > 0.5f && lastMoveMs > 0L && nowMs - lastMoveMs > 180_000L) {
+        if (distanceKm > 0.5f && lastMoveMs > 0L && nowMs - lastMoveMs > STANDBY_COMMIT_MS) {
             return commit(nowMs, cfg, source, socEnd)
         }
         return null
@@ -214,5 +221,10 @@ class TripTracker(private val engine: RangeEngine) {
         learnSpeedWeighted = 0f
         learnTempWeighted = 0f
         learnSec = 0f
+    }
+
+    companion object {
+        /** 车一直停着（数据没断）多久后兜底切段，正常使用不会触发。 */
+        private const val STANDBY_COMMIT_MS = 6 * 3_600_000L
     }
 }
