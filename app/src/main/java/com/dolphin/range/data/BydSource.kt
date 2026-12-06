@@ -55,6 +55,7 @@ class BydSource(context: Context) : VehicleSource {
     private var charging: Any? = null
     private var tyre: Any? = null
     private var power: Any? = null
+    private var instrument: Any? = null
 
     override fun start() {
         if (job?.isActive == true) return
@@ -84,6 +85,7 @@ class BydSource(context: Context) : VehicleSource {
         charging = null
         tyre = null
         power = null
+        instrument = null
         _reading.value = _reading.value.copy(valid = false, status = "已停止")
     }
 
@@ -110,6 +112,7 @@ class BydSource(context: Context) : VehicleSource {
         charging = runCatching { getInstance(SDK_CHARGING, ctx) }.getOrNull()
         tyre = runCatching { getInstance(SDK_TYRE, ctx) }.getOrNull()
         power = runCatching { getInstance(SDK_POWER, ctx) }.getOrNull()
+        instrument = runCatching { getInstance(SDK_INSTRUMENT, ctx) }.getOrNull()
 
         _reading.value = _reading.value.copy(status = "BYD 车机 SDK 已连接，正在读取…")
     }
@@ -191,9 +194,35 @@ class BydSource(context: Context) : VehicleSource {
         val hvacOn = callInt(ac, "getAcStartState") == AC_POWER_ON
 
         // 充电设备是可选的：部分 DiLink 版本没有充电功率或剩余时间。
-        val chargePower = callDouble(charging, "getChargingPower")
+        val directPower = callDouble(charging, "getChargingPower")
             ?.toFloat()
             ?.takeIf { it in 0.2f..500f }
+        // 车机还会单独上报充电电压 / 电流（默认值 410 V / 39.3 A），
+        // 有些版本没有 getChargingPower，就用 U × I 兜底。
+        val chargeVoltage = rawNumber(charging, DEV_CHARGING, FID_CHARGE_VOLT)
+            ?.toFloat()
+            ?.takeIf { it in 100f..900f }
+        val chargeCurrent = rawNumber(charging, DEV_CHARGING, FID_CHARGE_CURRENT)
+            ?.toFloat()
+            ?.let { kotlin.math.abs(it) }
+            ?.takeIf { it in 0.1f..600f }
+        val computedPower = if (chargeVoltage != null && chargeCurrent != null) {
+            (chargeVoltage * chargeCurrent / 1000f).takeIf { it in 0.2f..500f }
+        } else {
+            null
+        }
+        val batteryState = rawInt(charging, DEV_CHARGING, FID_BATTERY_STATE)
+            ?.takeIf { it in 0..15 }
+        // 仪表设备的外接充电功率作为最后兜底；只在 BMS 明确处于充电中时采用，
+        // 避免把部分车型的累计电量误当成功率。
+        val externalPower = if (batteryState == BATTERY_STATE_CHARGING) {
+            callDouble(instrument, "getExternalChargingPower")
+                ?.toFloat()
+                ?.takeIf { it in 0.3f..80f }
+        } else {
+            null
+        }
+        val chargePower = directPower ?: computedPower ?: externalPower
         val restHour = rawInt(charging, DEV_CHARGING, FID_FULL_REST_HOUR)
             ?.takeIf { it in 0..24 }
         val restMinute = rawInt(charging, DEV_CHARGING, FID_FULL_REST_MINUTE)
@@ -203,9 +232,17 @@ class BydSource(context: Context) : VehicleSource {
         } else {
             null
         }
-        val gunConnected = when (rawInt(charging, DEV_CHARGING, FID_GUN_CONNECT_STATE)) {
+        val gunRaw = rawInt(charging, DEV_CHARGING, FID_GUN_CONNECT_STATE)
+        val gunConnected = when (gunRaw) {
             1 -> false
-            2, 3, 4 -> true
+            2, 3, 4, 5 -> true
+            else -> null
+        }
+        val gunLabel = when (gunRaw) {
+            2 -> "交流慢充"
+            3 -> "直流快充"
+            4 -> "交直流双枪"
+            5 -> "放电枪"
             else -> null
         }
         val tyrePressures = tirePressuresKpa()
@@ -244,6 +281,10 @@ class BydSource(context: Context) : VehicleSource {
             chargePowerKw = chargePower,
             chargeRemainMin = remainMin,
             chargeGunConnected = gunConnected,
+            chargeGunLabel = gunLabel,
+            chargeVoltageV = chargeVoltage,
+            chargeCurrentA = chargeCurrent,
+            chargeBatteryState = batteryState,
             tirePressureKpa = tyrePressures,
             valid = true,
             status = status,
@@ -260,7 +301,11 @@ class BydSource(context: Context) : VehicleSource {
         return celsius.toFloat().takeIf { it in -40f..80f }
     }
 
-    private fun rawInt(device: Any?, deviceType: Int, featureId: Int): Int? {
+    private fun rawInt(device: Any?, deviceType: Int, featureId: Int): Int? =
+        rawNumber(device, deviceType, featureId)?.toInt()
+
+    /** 直接调 `get(deviceType, featureId)`，返回值可能是 Integer / Float / Double。 */
+    private fun rawNumber(device: Any?, deviceType: Int, featureId: Int): Number? {
         if (device == null) return null
         return try {
             val method = findMethod(
@@ -269,7 +314,7 @@ class BydSource(context: Context) : VehicleSource {
                 Int::class.javaPrimitiveType!!,
                 Int::class.javaPrimitiveType!!
             ) ?: return null
-            (method.invoke(device, deviceType, featureId) as? Number)?.toInt()
+            method.invoke(device, deviceType, featureId) as? Number
         } catch (_: Throwable) {
             null
         }
@@ -405,6 +450,7 @@ class BydSource(context: Context) : VehicleSource {
         private const val SDK_CHARGING = "android.hardware.bydauto.charging.BYDAutoChargingDevice"
         private const val SDK_TYRE = "android.hardware.bydauto.tyre.BYDAutoTyreDevice"
         private const val SDK_POWER = "android.hardware.bydauto.power.BYDAutoPowerDevice"
+        private const val SDK_INSTRUMENT = "android.hardware.bydauto.instrument.BYDAutoInstrumentDevice"
 
         private const val DEV_STATISTIC = 1014
         private const val DEV_AC = 1000
@@ -421,6 +467,10 @@ class BydSource(context: Context) : VehicleSource {
         private const val FID_FULL_REST_HOUR = 1146093592   // 0x44500018
         private const val FID_FULL_REST_MINUTE = 1146093600 // 0x44500020
         private const val FID_GUN_CONNECT_STATE = 876609586 // 0x34400032
+        private const val FID_CHARGE_VOLT = 1145045000      // 0x44400008
+        private const val FID_CHARGE_CURRENT = 1145045016   // 0x44400018
+        private const val FID_BATTERY_STATE = 876609560     // 0x34400018
+        private const val BATTERY_STATE_CHARGING = 1
 
         private const val AC_POWER_ON = 1
         private const val AC_TEMPERATURE_OUT = 4

@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -174,35 +175,25 @@ class OverlayService : Service() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = dp(21f).toFloat()
+                cornerRadius = dp(19f).toFloat()
                 setStroke(dp(1.5f), Color.parseColor("#6600A88A"))
             }
-            setPadding(dp(24f), dp(18f), dp(24f), dp(21f))
+            setPadding(dp(20f), dp(8f), dp(20f), dp(15f))
         }
         applyCardBackground()
 
-        val topRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val title = TextView(this).apply {
-            text = "海豚续航"
-            setTextColor(MUTED)
-            textSize = 13f
-            letterSpacing = 0.08f
-        }
         val close = TextView(this).apply {
             text = "×"
             setTextColor(MUTED)
-            textSize = 23f
+            textSize = 20f
             // 加大点击热区，悬浮窗里手指不容易点偏。
-            setPadding(dp(21f), 0, 0, dp(3f))
+            setPadding(dp(18f), 0, 0, 0)
             setOnClickListener { closeOverlay() }
         }
-        topRow.addView(
-            title,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
         topRow.addView(close)
 
         val rangeRow = LinearLayout(this).apply {
@@ -212,16 +203,16 @@ class OverlayService : Service() {
         rangeText = TextView(this).apply {
             text = "—"
             setTextColor(TEXT)
-            textSize = 59f
+            textSize = 54f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             includeFontPadding = false
-            setPadding(0, dp(3f), 0, 0)
+            setPadding(0, 0, 0, 0)
         }
         val unit = TextView(this).apply {
             text = "km"
             setTextColor(MUTED)
-            textSize = 18f
-            setPadding(dp(8f), 0, 0, dp(11f))
+            textSize = 17f
+            setPadding(dp(7f), 0, 0, dp(9f))
         }
         rangeRow.addView(rangeText)
         rangeRow.addView(unit)
@@ -229,23 +220,26 @@ class OverlayService : Service() {
         infoText = TextView(this).apply {
             text = "等待车辆数据"
             setTextColor(TEXT_SECONDARY)
-            textSize = 16f
+            textSize = 15f
             maxLines = 1
-            setPadding(0, dp(3f), 0, 0)
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(2f), 0, 0)
         }
         detailText = TextView(this).apply {
             text = ""
             setTextColor(MUTED)
-            textSize = 14f
+            textSize = 13.5f
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             visibility = View.GONE
         }
         tempText = TextView(this).apply {
             text = ""
             setTextColor(TEXT_SECONDARY)
-            textSize = 14f
-            maxLines = 2
-            setPadding(0, dp(6f), 0, 0)
+            textSize = 13.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(4f), 0, 0)
             visibility = View.GONE
         }
 
@@ -258,7 +252,7 @@ class OverlayService : Service() {
         card.visibility = if (hiddenForApp) View.GONE else View.VISIBLE
 
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(206f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             // 不加 LAYOUT_IN_SCREEN：它会让窗口贴在物理屏幕边缘，和接收触摸的坐标不一致，
@@ -361,16 +355,20 @@ class OverlayService : Service() {
     private fun render(state: UiState) {
         val connected = state.connected
         rangeText?.text = if (connected) state.rangeKm.roundToInt().toString() else "—"
-        infoText?.text = if (connected) {
-            val carRange = state.carRangeKm
-            if (carRange != null && carRange > 0f) {
-                "表显 ${carRange.roundToInt()} km"
-            } else {
-                "剩余 ${fmt(state.remainingKwh, 1)} kWh"
+
+        val info = when {
+            !connected -> state.sourceStatus.take(20)
+            else -> {
+                val carRange = state.carRangeKm
+                if (carRange != null && carRange > 0f) {
+                    "表显 ${carRange.roundToInt()} km"
+                } else {
+                    ""
+                }
             }
-        } else {
-            state.sourceStatus.take(20)
         }
+        infoText?.text = info
+        infoText?.visibility = if (info.isEmpty()) View.GONE else View.VISIBLE
 
         val detail = buildList {
             if (connected && state.charging) add("充电中")

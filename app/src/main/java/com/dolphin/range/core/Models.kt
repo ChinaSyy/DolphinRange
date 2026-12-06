@@ -92,6 +92,18 @@ data class VehicleReading(
     val chargeRemainMin: Int? = null,
     /** 充电枪是否连接。null 表示数据源未提供。 */
     val chargeGunConnected: Boolean? = null,
+    /** 充电枪类型（交流慢充 / 直流快充），车机读不到时为 null。 */
+    val chargeGunLabel: String? = null,
+    /** 车机上报的充电电压（V）。 */
+    val chargeVoltageV: Float? = null,
+    /** 车机上报的充电电流（A，取绝对值）。 */
+    val chargeCurrentA: Float? = null,
+    /**
+     * 车机 BMS 的充电状态原值：
+     * 0 就绪、1 充电中、2 充电结束、3 放电、4 终止、15 未充电/放电。
+     * 用来判断「真的在充电」以及比 SOC 更早发现充电结束。
+     */
+    val chargeBatteryState: Int? = null,
     /** 四轮胎压 kPa，顺序为左前、右前、左后、右后。null 表示数据源未提供。 */
     val tirePressureKpa: List<Int>? = null,
     val valid: Boolean = false,
@@ -147,6 +159,16 @@ data class TripRecord(
 data class BtDeviceInfo(val name: String, val address: String)
 
 /**
+ * 充电过程中的一次采样：当时 SOC 和充电功率。
+ * 曲线横轴是 SOC、纵轴是功率，只记录车机真实给出的功率，不补点。
+ */
+data class ChargeSample(
+    val socPct: Float,
+    val powerKw: Float,
+    val atMs: Long
+)
+
+/**
  * 一次充电记录。充电中使用 [ongoing] = true，[endMs] 是最后一次更新时间。
  * 电量按「可用容量 × SOC 增量」估算，不读取充电桩电量。
  */
@@ -161,13 +183,22 @@ data class ChargeRecord(
     val source: SourceType,
     val ongoing: Boolean = false,
     /** 充电功率对时间的积分（Wh），用来和「容量 × SOC 增量」对比，看充电损耗。 */
-    val deliveredWh: Float = 0f
+    val deliveredWh: Float = 0f,
+    /** 充电过程采样（SOC + 功率），用来画充电曲线。 */
+    val samples: List<ChargeSample> = emptyList()
 ) {
     val durationMs: Long
         get() = (endMs - startMs).coerceAtLeast(0L)
 
     val socAdded: Float
         get() = (endSoc - startSoc).coerceAtLeast(0f)
+
+    /** 按电量 / 时长算出来的平均功率；少于 1 分钟不计算，避免除零和离谱值。 */
+    val avgPowerKw: Float
+        get() {
+            val hours = durationMs / 3_600_000f
+            return if (hours >= 1f / 60f && energyKwh > 0f) energyKwh / hours else 0f
+        }
 }
 
 data class UiState(
@@ -204,6 +235,10 @@ data class UiState(
     val chargePowerKw: Float? = null,
     val chargeRemainMin: Int? = null,
     val chargeGunConnected: Boolean? = null,
+    val chargeGunLabel: String? = null,
+    val chargeVoltageV: Float? = null,
+    val chargeCurrentA: Float? = null,
+    val chargeBatteryState: Int? = null,
     val tirePressureKpa: List<Int>? = null,
     val activeCharge: ChargeRecord? = null,
     val charges: List<ChargeRecord> = emptyList(),

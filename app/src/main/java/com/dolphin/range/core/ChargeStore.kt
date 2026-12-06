@@ -32,7 +32,22 @@ class ChargeStore(context: Context) {
                                 SourceType.valueOf(o.optString("source", SourceType.DEMO.name))
                             }.getOrDefault(SourceType.DEMO),
                             ongoing = o.optBoolean("ongoing", false),
-                            deliveredWh = o.optDouble("delivered", 0.0).toFloat()
+                            deliveredWh = o.optDouble("delivered", 0.0).toFloat(),
+                            samples = runCatching {
+                                val sampleArr = o.optJSONArray("samples") ?: JSONArray()
+                                buildList {
+                                    for (j in 0 until sampleArr.length()) {
+                                        val s = sampleArr.optJSONObject(j) ?: continue
+                                        add(
+                                            ChargeSample(
+                                                socPct = s.optDouble("soc", 0.0).toFloat(),
+                                                powerKw = s.optDouble("power", 0.0).toFloat(),
+                                                atMs = s.optLong("t", 0L)
+                                            )
+                                        )
+                                    }
+                                }
+                            }.getOrDefault(emptyList())
                         )
                     )
                 }
@@ -55,6 +70,19 @@ class ChargeStore(context: Context) {
                     .put("source", r.source.name)
                     .put("ongoing", r.ongoing)
                     .put("delivered", r.deliveredWh.toDouble())
+                    .put(
+                        "samples",
+                        JSONArray().apply {
+                            r.samples.takeLast(180).forEach { s ->
+                                put(
+                                    JSONObject()
+                                        .put("soc", s.socPct.toDouble())
+                                        .put("power", s.powerKw.toDouble())
+                                        .put("t", s.atMs)
+                                )
+                            }
+                        }
+                    )
             )
         }
         prefs.edit().putString("items", arr.toString()).apply()

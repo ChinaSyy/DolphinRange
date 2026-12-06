@@ -58,6 +58,8 @@ class AppCore(context: Context) {
     private var lastChargeActivityMs = 0L
     private var chargePersistMs = 0L
     private var lastChargeSampleMs = 0L
+    /** 车机明确说「不在充电」的起始时刻，连续一段时间才真正结束，避免状态抖动。 */
+    private var notChargingSinceMs = 0L
     private var lowSocAlerted = false
     private var tempHighAlerted = false
     private var tempLowAlerted = false
@@ -277,8 +279,9 @@ class AppCore(context: Context) {
             speed > 0.5f -> energyWh = snap.consumptionWhKm * distance
         }
 
-        // 真实的充电功率优先；没有功率时退回 SOC 上升判断。
-        val realCharging = (reading.chargePowerKw ?: 0f) > 0.2f
+        // 车机 BMS 的「充电中」最可靠；其次是真实充电功率；都没有时退回 SOC 上升判断。
+        val carCharging = reading.chargeBatteryState == 1
+        val realCharging = (reading.chargePowerKw ?: 0f) > 0.2f || carCharging
         val socRiseCharging = lastSoc >= 0f && soc > lastSoc + 0.35f && speed < 2f
         val chargingNow = cfgNow.sourceType.providesRealVehicleData() &&
             speed < 2f && (realCharging || socRiseCharging)
@@ -287,7 +290,7 @@ class AppCore(context: Context) {
             chargingUntil = now + 45_000L
             trackCharge(now, cfgNow, reading, soc)
         } else {
-            maybeFinishCharge(now, soc, speed)
+            maybeFinishCharge(now, soc, speed, reading)
             if (cfgNow.sourceType != SourceType.MANUAL &&
                 (speed > 1f || (reading.powerKw ?: 0f) > 0.3f)
             ) {
@@ -328,6 +331,7 @@ class AppCore(context: Context) {
         soc: Float
     ) {
         lastChargeActivityMs = now
+        notChargingSinceMs = 0L
         val power = reading.chargePowerKw?.takeIf { it > 0.2f }
         val current = activeCharge
         if (current == null) {
@@ -340,7 +344,8 @@ class AppCore(context: Context) {
                 energyKwh = 0f,
                 peakPowerKw = power,
                 source = cfg.sourceType,
-                ongoing = true
+                ongoing = true,
+                samples = listOfNotNull(power?.let { ChargeSample(soc, it, now) })
             )
             chargePersistMs = 0L
             lastChargeSampleMs = now
@@ -358,13 +363,26 @@ class AppCore(context: Context) {
             } else {
                 current.deliveredWh
             }
+            // 曲线每 60 秒或 SOC 涨 1% 记一个点，最多留 180 个，够一次完整充电。
+            val lastSample = current.samples.lastOrNull()
+            val addSample = power != null && (
+                lastSample == null ||
+                    now - lastSample.atMs >= 60_000L ||
+                    soc - lastSample.socPct >= 1f
+                )
+            val samples = if (addSample) {
+                (current.samples + ChargeSample(soc, power, now)).takeLast(180)
+            } else {
+                current.samples
+            }
             activeCharge = current.copy(
                 endMs = now,
                 endSoc = endSoc,
                 energyKwh = chargeEnergyKwh(cfg, current.startSoc, endSoc),
                 peakPowerKw = listOfNotNull(current.peakPowerKw, power).maxOrNull(),
                 source = cfg.sourceType,
-                deliveredWh = deliveredWh
+                deliveredWh = deliveredWh,
+                samples = samples
             )
             lastChargeSampleMs = now
         }
@@ -374,29 +392,45 @@ class AppCore(context: Context) {
         }
     }
 
-    private fun maybeFinishCharge(now: Long, soc: Float, speed: Float) {
+    private fun maybeFinishCharge(now: Long, soc: Float, speed: Float, reading: VehicleReading) {
         val current = activeCharge ?: return
         // 进程重启后先给 20 分钟宽限，避免刚恢复就误判充电结束。
         if (lastChargeActivityMs == 0L) {
             lastChargeActivityMs = now
             return
         }
+        // 车机明确说不在充电（结束 / 就绪 / 放电）时，连续 3 分钟就收尾，
+        // 不用再等满 20 分钟的兜底超时。
+        val carSaysNotCharging = reading.chargeBatteryState != null &&
+            reading.chargeBatteryState != 1
+        if (carSaysNotCharging) {
+            if (notChargingSinceMs == 0L) notChargingSinceMs = now
+        } else {
+            notChargingSinceMs = 0L
+        }
+        val endedByCar = notChargingSinceMs > 0L &&
+            now - notChargingSinceMs >= 3 * 60_000L
+        val unplugged = reading.chargeGunConnected == false
         val idleMs = now - lastChargeActivityMs
-        if (speed > 3f || idleMs > 20 * 60_000L) {
-            finishCharge(now, soc, current)
+        if (speed > 3f || idleMs > 20 * 60_000L || endedByCar ||
+            (unplugged && idleMs > 3 * 60_000L)
+        ) {
+            // 结束时间取最后一次真正在充电的时刻，避免把检测宽限期算进充电时长。
+            finishCharge(now, soc, current, endMs = lastChargeActivityMs)
         }
     }
 
-    private fun finishCharge(now: Long, soc: Float, current: ChargeRecord) {
+    private fun finishCharge(now: Long, soc: Float, current: ChargeRecord, endMs: Long = now) {
         val endSoc = maxOf(current.endSoc, soc)
         val record = current.copy(
-            endMs = now,
+            endMs = endMs.coerceAtLeast(current.startMs),
             endSoc = endSoc,
             energyKwh = chargeEnergyKwh(cfg, current.startSoc, endSoc),
             ongoing = false
         )
         activeCharge = null
         lastChargeActivityMs = 0L
+        notChargingSinceMs = 0L
         if (record.socAdded >= 0.8f || record.energyKwh >= 0.3f) {
             chargesCache = (listOf(record) + chargesCache).take(100)
         }
@@ -540,6 +574,10 @@ class AppCore(context: Context) {
             chargePowerKw = reading.chargePowerKw,
             chargeRemainMin = reading.chargeRemainMin,
             chargeGunConnected = reading.chargeGunConnected,
+            chargeGunLabel = reading.chargeGunLabel,
+            chargeVoltageV = reading.chargeVoltageV,
+            chargeCurrentA = reading.chargeCurrentA,
+            chargeBatteryState = reading.chargeBatteryState,
             tirePressureKpa = reading.tirePressureKpa,
             activeCharge = activeCharge,
             charges = chargesCache,
@@ -553,6 +591,7 @@ class AppCore(context: Context) {
             tripDurationMs = tracker.durationMs(now),
             tripAvgSpeed = tracker.avgSpeed(),
             charging = (reading.chargePowerKw ?: 0f) > 0.2f ||
+                reading.chargeBatteryState == 1 ||
                 now < chargingUntil || activeCharge != null,
             learnedBaseWhKm = engine.learnedBase(),
             learnedKm = engine.learnedKm(),

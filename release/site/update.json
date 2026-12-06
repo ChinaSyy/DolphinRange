@@ -1,8 +1,8 @@
 {
-  "versionCode": 32,
-  "versionName": "1.4.9",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.9/DolphinRange-v1.4.9.apk",
-  "sha256": "a99e30660f6de2fb73c0e6d8c281215e786dd5577458a494c1e970126d158302",
-  "sizeBytes": 11502859,
-  "notes": "1. 设置页「车机网络」新增蓝牙共享自动打开：授权「共享助手」后点「打开」会自动拨动系统开关\n2. 共享助手只在请求后 60 秒内工作，只在前台为系统设置页时读取窗口，只点蓝牙共享那一个开关；不接管方向盘按键\n3. 请求状态落盘，进程被系统回收后仍能完成这次操作\n4. 未授权时显示「开启自动」；结果回 App 后用 Toast 提示\n5. 其余同 1.4.8：诊断导出带系统状态、续航表显缓慢跟随、已去掉空调功率与车内温度"
+  "versionCode": 33,
+  "versionName": "1.5.0",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.5.0/DolphinRange-v1.5.0.apk",
+  "sha256": "9b15ef7f7c8bcf6fba0752d26362c3f5aa940eec1816d117ab6f0d939ac65024",
+  "sizeBytes": 11554953,
+  "notes": "1. 充电页重新加回：记录每次充电的时长、功率、电量和 SOC 变化，带「功率 × SOC」充电曲线\n2. 充电功率优先读车机；部分 DiLink 没有功率接口时用充电电压 × 电流兜底，再不行才按 SOC 上涨估算并标注\n3. 车机报告充电结束后约 3 分钟自动收尾，结束时间取最后一次真正在充电的时刻，不把等待时间算进时长\n4. 新增车机 BMS 充电状态、交流/直流充电枪类型、充电电压和电流显示；只读，不控制车辆\n5. 导航栏新增「充电」，宽屏为两栏 + 侧边栏；浮窗精简为只显示续航和当前电耗，固定 206dp 宽\n6. 其余同 1.4.9：无障碍共享助手、诊断导出、续航表显缓慢跟随"
 }

@@ -81,7 +81,7 @@
 
   <section class="card">
     <div class="row">
-      <span class="pill">v1.4.9</span>
+      <span class="pill">v1.5.0</span>
       <span class="meta"><span class="dot">●</span> 最新版本</span>
     </div>
     <a class="btn" href="../../releases/latest">下载 APK · 11.0 MB</a>
@@ -89,17 +89,18 @@
       安装前请在系统设置里允许「安装未知应用」。<br>
       App 内：设置 → 关于 → 版本更新 → 检查更新。
     </p>
-    <code>SHA-256<br>a99e30660f6de2fb73c0e6d8c281215e786dd5577458a494c1e970126d158302</code>
+    <code>SHA-256<br>9b15ef7f7c8bcf6fba0752d26362c3f5aa940eec1816d117ab6f0d939ac65024</code>
   </section>
 
   <section class="card">
     <h2>这个版本改了什么</h2>
     <ul>
-      <li>设置页「车机网络」可以自动打开蓝牙共享：授权「共享助手」后点「打开」，跳到系统设置并自动拨动开关</li>
-      <li>共享助手只在请求后 60 秒内、且前台是系统设置页时工作，只点「蓝牙共享网络」那一个开关</li>
-      <li>请求状态落盘，车机内存紧张回收进程后仍能完成这次操作</li>
-      <li>未授权时显示「开启自动」按钮，结果回到 App 后用 Toast 提示</li>
-      <li>包含 1.4.8 的改动：诊断导出带系统状态、续航表显缓慢跟随</li>
+      <li>充电页重新加回：单次充电时长、功率、电量和 SOC 变化，带「功率 × SOC」充电曲线</li>
+      <li>充电功率优先读车机；没有功率接口时用充电电压 × 电流兜底，再不行才按 SOC 上涨估算并标注</li>
+      <li>车机报告充电结束后约 3 分钟自动收尾，时长只算真正充电的时间</li>
+      <li>显示 BMS 充电状态、交流/直流充电枪类型、充电电压和电流；只读，不控制车辆</li>
+      <li>导航栏新增「充电」，宽屏两栏 + 侧边栏；浮窗精简并固定为 206dp 宽</li>
+      <li>包含 1.4.9 的蓝牙共享助手和诊断导出</li>
     </ul>
   </section>
 

@@ -31,7 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,8 +42,28 @@ import com.dolphin.range.ui.theme.DolphinPalette
 
 private data class TabItem(val label: String, val icon: ImageVector)
 
+/** material-icons-core 里没有充电图标，这里画一个简单的闪电，避免引入几 MB 的扩展图标库。 */
+private val ChargeIcon: ImageVector = ImageVector.Builder(
+    name = "Charge",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f
+).apply {
+    path(fill = SolidColor(Color.White)) {
+        moveTo(13f, 2f)
+        lineTo(4f, 14f)
+        lineTo(11f, 14f)
+        lineTo(10f, 22f)
+        lineTo(20f, 9f)
+        lineTo(13f, 9f)
+        close()
+    }
+}.build()
+
 private val tabs = listOf(
     TabItem("续航", Icons.Filled.Home),
+    TabItem("充电", ChargeIcon),
     TabItem("行程", Icons.Filled.List),
     TabItem("设置", Icons.Filled.Settings)
 )
@@ -106,7 +128,7 @@ fun AppRoot(core: AppCore) {
                                 .fillMaxSize()
                                 .padding(padding)
                         ) {
-                            TabContent(tab, state, core) { tab = 3 }
+                            TabContent(tab, state, core) { tab = tabs.lastIndex }
                         }
                     }
                 }
@@ -142,7 +164,7 @@ fun AppRoot(core: AppCore) {
                             .fillMaxSize()
                             .padding(padding)
                     ) {
-                        TabContent(tab, state, core) { tab = 3 }
+                        TabContent(tab, state, core) { tab = tabs.lastIndex }
                     }
                 }
             }
@@ -159,7 +181,8 @@ private fun TabContent(
 ) {
     when (tab) {
         0 -> HomeScreen(state, core, onOpenSettings)
-        1 -> TripsScreen(state, core)
+        1 -> ChargingScreen(state, core)
+        2 -> TripsScreen(state, core)
         else -> SettingsScreen(state, core)
     }
 }
