@@ -2,7 +2,7 @@
   "versionCode": 25,
   "versionName": "1.4.2",
   "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.2/DolphinRange-v1.4.2.apk",
-  "sha256": "be70c6ce59c99baebec373cb251678760bc7a402aab9d7641d201c8a30838ad8",
-  "sizeBytes": 11520483,
+  "sha256": "145d3a63730ca5b70cf031f6b0b32c78f0ee4371f6a71de28286b5b7db1d432f",
+  "sizeBytes": 11804817,
   "notes": "1. 行程改按上下电分段，中途停车不再切段\n2. 浮窗新增当前电耗，去掉车内温度\n3. 浮窗去掉右侧多余留白\n4. 移除充电页"
 }
