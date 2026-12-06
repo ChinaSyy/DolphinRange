@@ -383,7 +383,6 @@ class OverlayService : Service() {
 
         val temps = buildList {
             if (connected) {
-                add("车外 ${state.ambientC.roundToInt()}°C")
                 state.batteryC?.let { add("电池 ${it.roundToInt()}°C") }
             }
         }.joinToString(" · ")

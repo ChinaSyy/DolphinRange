@@ -1,8 +1,11 @@
 package com.dolphin.range.ui
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -157,6 +160,9 @@ fun SettingsScreen(state: UiState, core: AppCore) {
 
             item { SectionTitle("显示与浮窗") }
             item { LifecycleCard(overlay, state = state, core = core) }
+
+            item { SectionTitle("车机网络") }
+            item { NetworkCard() }
 
             item { SectionTitle("预测算法") }
             item { AlgorithmCard(state, core) { showResetDialog = true } }
@@ -643,6 +649,54 @@ private fun AlgorithmCard(state: UiState, core: AppCore, onReset: () -> Unit) {
 }
 
 @Composable
+private fun NetworkCard() {
+    val context = LocalContext.current
+    SurfaceCard {
+        Text(
+            "车机要联网才能检查更新。先在手机打开「蓝牙共享网络」，再在这里打开系统开关，车机就能用手机流量。",
+            color = DolphinPalette.Muted,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "蓝牙共享网络",
+                    color = DolphinPalette.TextSecondary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text("跳转到系统设置打开", color = DolphinPalette.Muted, fontSize = 11.5.sp)
+            }
+            TextButton(onClick = { openTetherSettings(context) }) {
+                Text("打开", color = DolphinPalette.Teal, fontSize = 13.5.sp)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "系统只允许在设置页开关共享网络，普通 App 不能直接改，所以这里只负责跳转。",
+            color = DolphinPalette.Muted,
+            fontSize = 11.sp,
+            lineHeight = 14.sp
+        )
+    }
+}
+
+/** 依次尝试「网络共享」→「无线和网络」→「设置」，哪个能开就开哪个。 */
+private fun openTetherSettings(context: Context) {
+    val candidates = listOf(
+        "android.settings.TETHER_SETTINGS",
+        Settings.ACTION_WIRELESS_SETTINGS,
+        Settings.ACTION_SETTINGS
+    )
+    for (action in candidates) {
+        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(intent) }.isSuccess) return
+    }
+}
+
+@Composable
 private fun AlertsCard(
     state: UiState,
     core: AppCore,
@@ -746,7 +800,7 @@ private fun AboutCard() {
                 "• 低电量、电池温度异常提醒在本机判断，可单独关闭。\n" +
                 "• 平均电耗优先显示车机「近 50 km」统计值，短行程不会再用几个采样点硬算。\n" +
                 "• 车内温度读车机实测舱温（FID 0x3D800030，BYDMate 在 DiLink 3.0 起验证过）；读不到时退回空调设定值并标注「空调设定值」。空调关着时该字段可能不刷新，打开空调再看。\n" +
-                "• 设置页顶部的「退出应用后显示续航浮窗」就是浮窗总开关，打开后导航等应用上层会显示续航、当前电耗、车外和电池温度；需要系统悬浮窗权限。\n" +
+                "• 设置页顶部的「退出应用后显示续航浮窗」就是浮窗总开关，打开后导航等应用上层会显示续航、当前电耗和电池温度；需要系统悬浮窗权限。\n" +
                 "• 回到本应用时浮窗会自动隐藏，退到桌面或其他应用后再出现；点浮窗空白处可回到本应用。\n" +
                 "• 浮窗为浅色底、黑色字，背景不透明度可调（文字始终清晰）。\n" +
                 "• 打开「随车自启」后，车机重启会在后台恢复浮窗，不打开主界面；部分车机还需在系统「自启动管理」里放行。\n" +
