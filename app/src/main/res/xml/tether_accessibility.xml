@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  只用于「蓝牙共享网络」自动开关：
+  - 不申请按键过滤（canRequestFilterKeyEvents），拿不到也不需要方向盘按键；
+  - 只在 App 发起的 60 秒请求窗口内读取前台窗口；
+  - 只寻找带 Bluetooth/蓝牙 + Tether/共享 的那一个开关。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/tether_service_desc"
+    android:notificationTimeout="120"
+    android:settingsActivity="com.dolphin.range.MainActivity" />

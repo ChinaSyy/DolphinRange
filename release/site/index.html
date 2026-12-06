@@ -81,7 +81,7 @@
 
   <section class="card">
     <div class="row">
-      <span class="pill">v1.4.8</span>
+      <span class="pill">v1.4.9</span>
       <span class="meta"><span class="dot">●</span> 最新版本</span>
     </div>
     <a class="btn" href="../../releases/latest">下载 APK · 11.0 MB</a>
@@ -89,17 +89,17 @@
       安装前请在系统设置里允许「安装未知应用」。<br>
       App 内：设置 → 关于 → 版本更新 → 检查更新。
     </p>
-    <code>SHA-256<br>e91772488975a54f113d0aa8f0c301462869ea3e5e8e477d5a12e65f574dc4fc</code>
+    <code>SHA-256<br>a99e30660f6de2fb73c0e6d8c281215e786dd5577458a494c1e970126d158302</code>
   </section>
 
   <section class="card">
     <h2>这个版本改了什么</h2>
     <ul>
-      <li>导出诊断日志新增系统状态与 system 缓冲区日志，用于排查蓝牙共享等系统功能</li>
-      <li>报告直接写明是否持有 TETHER_PRIVILEGED / READ_LOGS 等权限</li>
-      <li>续航表显缓慢跟随：松电门、减速不会跳回几十公里</li>
-      <li>停车时续航不再往上爬；车速/温度窗口拉长，数字更稳</li>
-      <li>包含 1.4.6 的改动：去掉空调功率与车内温度，首页显示车外温度</li>
+      <li>设置页「车机网络」可以自动打开蓝牙共享：授权「共享助手」后点「打开」，跳到系统设置并自动拨动开关</li>
+      <li>共享助手只在请求后 60 秒内、且前台是系统设置页时工作，只点「蓝牙共享网络」那一个开关</li>
+      <li>请求状态落盘，车机内存紧张回收进程后仍能完成这次操作</li>
+      <li>未授权时显示「开启自动」按钮，结果回到 App 后用 Toast 提示</li>
+      <li>包含 1.4.8 的改动：诊断导出带系统状态、续航表显缓慢跟随</li>
     </ul>
   </section>
 

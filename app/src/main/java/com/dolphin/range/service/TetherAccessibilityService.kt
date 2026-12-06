@@ -1,0 +1,326 @@
+package com.dolphin.range.service
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * 只做一件事：在 App 请求后的 60 秒内，到系统设置页把「蓝牙共享网络」拨到打开。
+ *
+ * 约束：
+ * - 不申请按键过滤，不接管方向盘；
+ * - 只有前台是 `com.android.settings` 时才读窗口；
+ * - 只找带 Bluetooth/蓝牙 + Tether/共享 的那一个开关，点一下就结束；
+ * - 没有请求时什么都不做。
+ */
+class TetherAccessibilityService : AccessibilityService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var ticking = false
+    private var stamp = 0L
+    private var firstEventAt = 0L
+    private var lastScanAt = 0L
+    private var lastClickAt = 0L
+    private var clickCount = 0
+    private var offSeenAt = 0L
+
+    /**
+     * 事件只用来「唤醒」轮询：设置页稳定后往往就没有新事件了，
+     * 光靠回调会在 SETTLE_MS 结束前收完事件，永远等不到扫描时机。
+     */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (DEBUG) {
+            Log.d(TAG, "event pkg=${event?.packageName} type=${event?.eventType} req=${TetherAuto.isRequested(applicationContext)}")
+        }
+        if (!TetherAuto.isRequested(applicationContext)) {
+            handler.removeCallbacks(tick)
+            return
+        }
+        ensureTicker()
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            ticking = false
+            if (!TetherAuto.isRequested(applicationContext)) return
+            val root = rootInActiveWindow
+            if (root?.packageName?.toString() == SETTINGS_PKG) {
+                scan(root, SystemClock.elapsedRealtime())
+            }
+            if (TetherAuto.isRequested(applicationContext)) ensureTicker()
+        }
+    }
+
+    private fun ensureTicker() {
+        if (ticking) return
+        ticking = true
+        handler.postDelayed(tick, SCAN_GAP_MS)
+    }
+
+    private fun scan(root: AccessibilityNodeInfo, now: Long) {
+        if (now - lastScanAt < SCAN_GAP_MS) return
+        lastScanAt = now
+
+        val current = TetherAuto.requestStamp(applicationContext)
+        if (current != stamp) {
+            stamp = current
+            firstEventAt = now
+            lastClickAt = 0L
+            clickCount = 0
+            offSeenAt = 0L
+        }
+
+        // 页面刚出现时列表还没绑定真实状态，这时读到的 checked 可能是默认值。
+        // 等一会儿再动手，避免把「本来开着」的开关点成关闭。
+        if (now - firstEventAt < SETTLE_MS) return
+
+        val label = findTetherLabel(root)
+        if (label == null) {
+            // 蓝牙没开时系统会弹「打开蓝牙？」确认框，顺手点掉。
+            if (clickDialogButton(root)) return
+            if (TetherAuto.elapsedMs(applicationContext) > NOT_FOUND_MS) {
+                TetherAuto.finish(applicationContext, "没找到「蓝牙共享网络」开关，请手动打开", false)
+            }
+            return
+        }
+
+        val toggle = findToggle(root, label)
+        if (toggle == null) {
+            // 少数 ROM 整行可点，没有独立开关节点。
+            if (clickCount == 0 && clickClickableAncestor(label)) {
+                clickCount++
+                lastClickAt = now
+                Log.d(TAG, "clicked row instead of switch")
+                return
+            }
+            if (clickCount > 0 && now - lastClickAt > VERIFY_MS) {
+                TetherAuto.finish(applicationContext, "已点击蓝牙共享，请确认开关是否打开", true)
+            }
+            return
+        }
+
+        Log.d(
+            TAG,
+            "label=${label.text} toggle=${toggle.className} checked=${toggle.isChecked} " +
+                "bounds=${boundsOf(toggle)}"
+        )
+
+        if (toggle.isChecked) {
+            offSeenAt = 0L
+            TetherAuto.finish(
+                applicationContext,
+                if (clickCount > 0) "蓝牙共享已打开" else "蓝牙共享已经是打开状态",
+                true
+            )
+            return
+        }
+
+        // 连续两次都读到「关」才动手，躲开刚打开页面时的空状态。
+        if (offSeenAt == 0L) {
+            offSeenAt = now
+            return
+        }
+        if (now - offSeenAt < CONFIRM_MS) return
+
+        // 刚点过，等开关反应过来再判断。
+        if (clickCount > 0 && now - lastClickAt < VERIFY_MS) return
+
+        if (clickCount >= MAX_CLICKS) {
+            TetherAuto.finish(applicationContext, "点了 $MAX_CLICKS 次仍没打开，请手动确认", false)
+            return
+        }
+
+        // 有的 ROM 开关本身不吃 ACTION_CLICK，要退回到整行点击。
+        val actionClicked = toggle.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val clicked = actionClicked ||
+            clickClickableAncestor(toggle) ||
+            clickClickableAncestor(label)
+        Log.d(TAG, "performAction=$actionClicked clicked=$clicked")
+        if (clicked) {
+            clickCount++
+            lastClickAt = now
+            offSeenAt = 0L
+        } else {
+            TetherAuto.finish(applicationContext, "开关点不动，请手动打开", false)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        Log.d(TAG, "service connected")
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        ticking = false
+        super.onDestroy()
+    }
+
+    override fun onInterrupt() = Unit
+
+    // ---- 查找 ----
+
+    /**
+     * 找「蓝牙共享网络」那一行。
+     * AOSP 英文叫 Bluetooth tethering，中文 ROM 常见「蓝牙共享网络」「蓝牙网络共享」。
+     */
+    private fun findTetherLabel(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_NODES) {
+            val node = queue.removeFirst()
+            visited++
+            val raw = (node.text?.toString().orEmpty() + " " +
+                node.contentDescription?.toString().orEmpty()).lowercase(Locale.ROOT)
+            if (raw.isNotBlank() && isTetherText(raw)) return node
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return null
+    }
+
+    private fun isTetherText(text: String): Boolean {
+        val bluetooth = text.contains("bluetooth") || text.contains("蓝牙")
+        val tether = text.contains("tether") || text.contains("共享")
+        return bluetooth && tether
+    }
+
+    /**
+     * 找「蓝牙共享网络」那一行的开关。
+     *
+     * 不能只按「标题的某个祖先里有可勾选节点」来找：在 AOSP 设置里往上爬两层就是整个
+     * RecyclerView，会先撞到「Wi-Fi 热点」的开关。这里改成按屏幕位置匹配：
+     * 取与标题处于同一水平带、且垂直中心最近的那个可勾选节点。
+     */
+    private fun findToggle(
+        root: AccessibilityNodeInfo,
+        label: AccessibilityNodeInfo
+    ): AccessibilityNodeInfo? {
+        if (label.isCheckable) return label
+
+        val labelBounds = Rect()
+        label.getBoundsInScreen(labelBounds)
+        if (labelBounds.isEmpty) return ancestorToggle(label)
+
+        var best: AccessibilityNodeInfo? = null
+        var bestScore = Int.MAX_VALUE
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_NODES) {
+            val node = queue.removeFirst()
+            visited++
+            if (node.isCheckable) {
+                val b = Rect()
+                node.getBoundsInScreen(b)
+                // 与标题行有垂直重叠，才算同一行。
+                val overlap = min(b.bottom, labelBounds.bottom) -
+                    max(b.top, labelBounds.top)
+                if (!b.isEmpty && overlap > 0) {
+                    val score = abs(b.centerY() - labelBounds.centerY())
+                    if (score < bestScore) {
+                        bestScore = score
+                        best = node
+                    }
+                }
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return best ?: ancestorToggle(label)
+    }
+
+    /** 位置信息不可用时的退路：从标题往上找 4 层，取第一个可勾选节点。 */
+    private fun ancestorToggle(label: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var parent = label.parent
+        var level = 0
+        while (parent != null && level < 4) {
+            findCheckable(parent, 0)?.let { return it }
+            parent = parent.parent
+            level++
+        }
+        return null
+    }
+
+    private fun findCheckable(node: AccessibilityNodeInfo, depth: Int): AccessibilityNodeInfo? {
+        if (node.isCheckable) return node
+        if (depth >= 4) return null
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findCheckable(child, depth + 1)?.let { return it }
+        }
+        return null
+    }
+
+    private fun clickClickableAncestor(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var level = 0
+        while (current != null && level < 5) {
+            if (current.isClickable &&
+                current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            ) {
+                return true
+            }
+            current = current.parent
+            level++
+        }
+        return false
+    }
+
+    /** 「打开蓝牙」确认框的按钮，只认这几个短词，避免误点别的行。 */
+    private fun clickDialogButton(root: AccessibilityNodeInfo): Boolean {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_NODES) {
+            val node = queue.removeFirst()
+            visited++
+            val text = node.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            if (text in DIALOG_TEXTS && node.isVisibleToUser && clickClickableAncestor(node)) {
+                return true
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return false
+    }
+
+    private fun boundsOf(node: AccessibilityNodeInfo): String {
+        val r = Rect()
+        node.getBoundsInScreen(r)
+        return "[${r.left},${r.top}][${r.right},${r.bottom}]"
+    }
+
+    private companion object {
+        const val TAG = "DolphinTether"
+        const val DEBUG = false
+        const val SETTINGS_PKG = "com.android.settings"
+        const val SCAN_GAP_MS = 250L
+        /** 等设置页把真实状态绑定完再动手。 */
+        const val SETTLE_MS = 1_200L
+        /** 连续读到「关」这么久才点。 */
+        const val CONFIRM_MS = 600L
+        const val VERIFY_MS = 4_000L
+        const val NOT_FOUND_MS = 12_000L
+        const val MAX_CLICKS = 2
+        const val MAX_NODES = 500
+
+        val DIALOG_TEXTS = setOf(
+            "turn on", "turn on bluetooth", "ok", "allow",
+            "打开", "开启", "确定", "是", "允许"
+        )
+    }
+}

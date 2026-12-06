@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">海豚续航</string>
+    <string name="tether_service_label">海豚续航 · 共享助手</string>
+    <string name="tether_service_desc">只在你点「打开蓝牙共享网络」后，到系统设置页自动拨动那一个开关；不接管按键，也不读取其他页面的内容。</string>
 </resources>

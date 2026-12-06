@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -55,6 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dolphin.range.core.AppCore
 import com.dolphin.range.core.BtDeviceInfo
 import com.dolphin.range.core.SourceType
@@ -62,6 +65,7 @@ import com.dolphin.range.core.UiState
 import com.dolphin.range.core.UpdateChecker
 import com.dolphin.range.data.BydSource
 import com.dolphin.range.data.DiagnosticExporter
+import com.dolphin.range.service.TetherAuto
 import com.dolphin.range.ui.components.ChoiceChip
 import com.dolphin.range.ui.components.LabeledSlider
 import com.dolphin.range.ui.components.MiniStat
@@ -623,6 +627,16 @@ private fun AlgorithmCard(state: UiState, core: AppCore, onReset: () -> Unit) {
 @Composable
 private fun NetworkCard() {
     val context = LocalContext.current
+    var autoEnabled by remember { mutableStateOf(TetherAuto.isEnabled(context)) }
+
+    // 从系统设置回来时刷新授权状态，并提示自动打开的结果。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        autoEnabled = TetherAuto.isEnabled(context)
+        TetherAuto.consumeResult(context)?.let { (message, _) ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     SurfaceCard {
         Text(
             "车机要联网才能检查更新。先在手机打开「蓝牙共享网络」，再在这里打开系统开关，车机就能用手机流量。",
@@ -639,15 +653,31 @@ private fun NetworkCard() {
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium
                 )
-                Text("跳转到系统设置打开", color = DolphinPalette.Muted, fontSize = 11.5.sp)
+                Text(
+                    if (autoEnabled) "已授权：点「打开」会自动拨动开关" else "点「打开」跳转系统设置",
+                    color = DolphinPalette.Muted,
+                    fontSize = 11.5.sp
+                )
             }
-            TextButton(onClick = { openTetherSettings(context) }) {
+            if (!autoEnabled) {
+                TextButton(onClick = { TetherAuto.openAccessibilitySettings(context) }) {
+                    Text("开启自动", color = DolphinPalette.Teal, fontSize = 13.5.sp)
+                }
+            }
+            TextButton(
+                onClick = {
+                    if (autoEnabled) TetherAuto.request(context)
+                    openTetherSettings(context)
+                }
+            ) {
                 Text("打开", color = DolphinPalette.Teal, fontSize = 13.5.sp)
             }
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            "系统只允许在设置页开关共享网络，普通 App 不能直接改，所以这里只负责跳转。",
+            "系统只允许在设置页开关共享网络，普通 App 不能直接改。开启「共享助手」无障碍后，" +
+                "App 只会在这一页自动点一下开关：不接管按键，也不读别的页面。" +
+                "Android 13 起侧载应用可能要先在「应用信息 → 允许受限设置」里放行。",
             color = DolphinPalette.Muted,
             fontSize = 11.sp,
             lineHeight = 14.sp

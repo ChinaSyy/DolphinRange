@@ -1,8 +1,8 @@
 {
-  "versionCode": 31,
-  "versionName": "1.4.8",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.8/DolphinRange-v1.4.8.apk",
-  "sha256": "e91772488975a54f113d0aa8f0c301462869ea3e5e8e477d5a12e65f574dc4fc",
-  "sizeBytes": 11581665,
-  "notes": "1. 导出诊断日志新增系统状态：蓝牙/共享设置、本应用权限、dumpsys tethering、dumpsys bluetooth_manager\n2. logcat 读全部缓冲区，并单独附 system 缓冲区最后 80 行\n3. 报告里直接写明是否持有 TETHER_PRIVILEGED / READ_LOGS\n4. 其余同 1.4.7：续航缓慢跟随、去掉空调功率与车内温度"
+  "versionCode": 32,
+  "versionName": "1.4.9",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.4.9/DolphinRange-v1.4.9.apk",
+  "sha256": "a99e30660f6de2fb73c0e6d8c281215e786dd5577458a494c1e970126d158302",
+  "sizeBytes": 11502859,
+  "notes": "1. 设置页「车机网络」新增蓝牙共享自动打开：授权「共享助手」后点「打开」会自动拨动系统开关\n2. 共享助手只在请求后 60 秒内工作，只在前台为系统设置页时读取窗口，只点蓝牙共享那一个开关；不接管方向盘按键\n3. 请求状态落盘，进程被系统回收后仍能完成这次操作\n4. 未授权时显示「开启自动」；结果回 App 后用 Toast 提示\n5. 其余同 1.4.8：诊断导出带系统状态、续航表显缓慢跟随、已去掉空调功率与车内温度"
 }
