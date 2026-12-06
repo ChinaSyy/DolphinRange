@@ -233,6 +233,22 @@ class RangeEngine(
         store.saveModel(LearnedModel(baseWhKm, variance, learnedKm))
     }
 
+    /** 恢复备份后重新读一次学习模型，让续航立即按备份里的基准计算。 */
+    fun reloadModel() {
+        val saved = store.loadModel()
+        if (saved != null && saved.baseWhKm in 40f..300f) {
+            baseWhKm = saved.baseWhKm
+            variance = saved.variance.coerceAtLeast(1f)
+            learnedKm = saved.learnedKm.coerceAtLeast(0f)
+        } else {
+            baseWhKm = defaultBaseWhKm(store.load().capacityKwh)
+            variance = (baseWhKm * 0.10f) * (baseWhKm * 0.10f)
+            learnedKm = 0f
+        }
+        shownRange = -1f
+        shownConsumption = -1f
+    }
+
     fun recalc(cfg: AppSettings, nowMs: Long): RangeSnapshot {
         val r = lastReading ?: VehicleReading(
             socPct = cfg.manualSoc,

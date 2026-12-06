@@ -44,6 +44,20 @@ object DiagnosticExporter {
             appendLine("车速：${state.speedKmh}")
             appendLine("功率：${state.powerKw}")
             appendLine()
+            appendLine("== 充电 ==")
+            appendLine("充电功率：${state.chargePowerKw}")
+            appendLine("剩余分钟：${state.chargeRemainMin}")
+            appendLine("枪连接：${state.chargeGunConnected} / ${state.chargeGunLabel}")
+            appendLine("充电电压：${state.chargeVoltageV} V")
+            appendLine("充电电流：${state.chargeCurrentA} A")
+            appendLine("BMS 状态：${state.chargeBatteryState}")
+            if (ChargeDebug.text.isNotBlank()) {
+                appendLine("-- 车机原始返回值 --")
+                appendLine(ChargeDebug.text)
+            } else {
+                appendLine("（还没有 BYD 直读数据）")
+            }
+            appendLine()
             appendLine("== 系统状态（定位网络共享用）==")
             appendLine(if (systemState.isBlank()) "（系统状态读取失败或被限制）" else systemState)
             appendLine()

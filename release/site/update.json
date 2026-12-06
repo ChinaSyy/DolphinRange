@@ -1,8 +1,8 @@
 {
-  "versionCode": 33,
-  "versionName": "1.5.0",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.5.0/DolphinRange-v1.5.0.apk",
-  "sha256": "9b15ef7f7c8bcf6fba0752d26362c3f5aa940eec1816d117ab6f0d939ac65024",
-  "sizeBytes": 11554953,
-  "notes": "1. 充电页重新加回：记录每次充电的时长、功率、电量和 SOC 变化，带「功率 × SOC」充电曲线\n2. 充电功率优先读车机；部分 DiLink 没有功率接口时用充电电压 × 电流兜底，再不行才按 SOC 上涨估算并标注\n3. 车机报告充电结束后约 3 分钟自动收尾，结束时间取最后一次真正在充电的时刻，不把等待时间算进时长\n4. 新增车机 BMS 充电状态、交流/直流充电枪类型、充电电压和电流显示；只读，不控制车辆\n5. 导航栏新增「充电」，宽屏为两栏 + 侧边栏；浮窗精简为只显示续航和当前电耗，固定 206dp 宽\n6. 其余同 1.4.9：无障碍共享助手、诊断导出、续航表显缓慢跟随"
+  "versionCode": 34,
+  "versionName": "1.5.1",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.5.1/DolphinRange-v1.5.1.apk",
+  "sha256": "26ab2788cc79264868d3615c10e0898f0459284442de61aebf29980a0ff1ec22",
+  "sizeBytes": 11571337,
+  "notes": "1. 充电功率改为直接读车机：充电模块 getChargingPower → 电压 × 电流 → 仪表「外接充电功率」（仪表盘显示值）→ 充电功能码\n2. 修复部分 DiLink 3.0 上 BMS 状态读不到时，明明在充电却只显示估算功率的问题\n3. 电压、电流自动识别 0.1 单位，避免读到值却因为超范围被丢弃\n4. 设置页新增「数据备份」：一键导出/恢复设置、学习数据、行程和充电记录，并自动备份到「下载/海豚续航备份」\n5. 诊断导出新增充电原始返回值，方便排查车机功率字段\n6. 其余同 1.5.0"
 }

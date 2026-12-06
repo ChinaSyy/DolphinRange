@@ -194,35 +194,49 @@ class BydSource(context: Context) : VehicleSource {
         val hvacOn = callInt(ac, "getAcStartState") == AC_POWER_ON
 
         // 充电设备是可选的：部分 DiLink 版本没有充电功率或剩余时间。
-        val directPower = callDouble(charging, "getChargingPower")
-            ?.toFloat()
-            ?.takeIf { it in 0.2f..500f }
-        // 车机还会单独上报充电电压 / 电流（默认值 410 V / 39.3 A），
-        // 有些版本没有 getChargingPower，就用 U × I 兜底。
-        val chargeVoltage = rawNumber(charging, DEV_CHARGING, FID_CHARGE_VOLT)
-            ?.toFloat()
-            ?.takeIf { it in 100f..900f }
-        val chargeCurrent = rawNumber(charging, DEV_CHARGING, FID_CHARGE_CURRENT)
-            ?.toFloat()
-            ?.let { kotlin.math.abs(it) }
-            ?.takeIf { it in 0.1f..600f }
+        // 功率全部取车机真实值，不靠 SOC 反推，按可信度依次尝试：
+        //  1) typed getter（个别 ROM 直接给 W 或 0.1 kW，用 U×I 校正量纲）；
+        //  2) 电压 × 电流（V / A 的编码在 3.0 上可能是 0.1 单位，按范围折算）；
+        //  3) 仪表「外接充电功率」（0.01 kW 编码，就是仪表盘上显示的那个数）；
+        //  4) CHARGING_POWER / CHARGING_CHARGE_POWER_DD 功能码。
+        val typedRaw = callDouble(charging, "getChargingPower")?.toFloat()
+        // 电压/电流可能是 int、float 或 double 型 FID，两种读法都试；
+        // 单位可能是 V/A，也可能是 0.1 V / 0.1 A，用合理范围挑一个。
+        val chargeVoltage = chargeValues(charging, FID_CHARGE_VOLT)
+            .firstNotNullOfOrNull { normalizeVoltage(it) }
+        val chargeCurrent = chargeValues(charging, FID_CHARGE_CURRENT)
+            .firstNotNullOfOrNull { normalizeCurrent(it) }
         val computedPower = if (chargeVoltage != null && chargeCurrent != null) {
-            (chargeVoltage * chargeCurrent / 1000f).takeIf { it in 0.2f..500f }
+            (chargeVoltage * chargeCurrent / 1000f).takeIf { it in 0.2f..300f }
         } else {
             null
         }
+        val typedPower = resolvePower(listOf(typedRaw ?: Float.NaN), computedPower)
+        val fidPower = resolvePower(
+            chargeValues(charging, FID_CHARGE_POWER) +
+                chargeValues(charging, FID_CHARGE_POWER_DD),
+            computedPower
+        )
+        // 仪表的「外接充电功率」不依赖 BMS 状态（3.0 上 BMS 状态可能读不到），
+        // 只接受 0.3–150 kW 的合理值，未充电时车机一般给 0，会被过滤掉。
+        val externalPower =
+            (deviceValues(instrument, DEV_INSTRUMENT, FID_INSTRUMENT_EXT_POWER) +
+                listOfNotNull(callDouble(instrument, "getExternalChargingPower")?.toFloat()))
+                .firstNotNullOfOrNull { normalizeExternalPower(it) }
         val batteryState = rawInt(charging, DEV_CHARGING, FID_BATTERY_STATE)
             ?.takeIf { it in 0..15 }
-        // 仪表设备的外接充电功率作为最后兜底；只在 BMS 明确处于充电中时采用，
-        // 避免把部分车型的累计电量误当成功率。
-        val externalPower = if (batteryState == BATTERY_STATE_CHARGING) {
-            callDouble(instrument, "getExternalChargingPower")
-                ?.toFloat()
-                ?.takeIf { it in 0.3f..80f }
-        } else {
-            null
-        }
-        val chargePower = directPower ?: computedPower ?: externalPower
+        val chargePower = typedPower ?: computedPower ?: externalPower ?: fidPower
+        ChargeDebug.set(buildString {
+            appendLine("getChargingPower = ${typedRaw ?: "null"}")
+            appendLine("FID 492(float/int) = ${chargeValues(charging, FID_CHARGE_POWER)}")
+            appendLine("FID 0x32300018 = ${chargeValues(charging, FID_CHARGE_POWER_DD)}")
+            appendLine("电压原始 = ${chargeValues(charging, FID_CHARGE_VOLT)} → $chargeVoltage")
+            appendLine("电流原始 = ${chargeValues(charging, FID_CHARGE_CURRENT)} → $chargeCurrent")
+            appendLine("U×I = ${computedPower ?: "null"} kW")
+            appendLine("仪表外接功率原始 = ${deviceValues(instrument, DEV_INSTRUMENT, FID_INSTRUMENT_EXT_POWER)} → $externalPower")
+            appendLine("BMS 状态 = ${batteryState ?: "null"}，枪状态 = ${rawInt(charging, DEV_CHARGING, FID_GUN_CONNECT_STATE)}")
+            appendLine("最终采用 = ${chargePower ?: "null"} kW（typed=$typedPower, fid=$fidPower）")
+        })
         val restHour = rawInt(charging, DEV_CHARGING, FID_FULL_REST_HOUR)
             ?.takeIf { it in 0..24 }
         val restMinute = rawInt(charging, DEV_CHARGING, FID_FULL_REST_MINUTE)
@@ -303,6 +317,65 @@ class BydSource(context: Context) : VehicleSource {
 
     private fun rawInt(device: Any?, deviceType: Int, featureId: Int): Int? =
         rawNumber(device, deviceType, featureId)?.toInt()
+
+    /**
+     * 同一个 FID 用 float 系列 getter 和 `get(int, int)` 各读一次，过滤掉非数字值。
+     * 两种读法返回的内容可能不同（一种是 float 型，一种是 int 型），调用方再按范围挑选。
+     */
+    private fun chargeValues(device: Any?, featureId: Int): List<Float> =
+        deviceValues(device, DEV_CHARGING, featureId)
+
+    private fun deviceValues(device: Any?, deviceType: Int, featureId: Int): List<Float> =
+        listOfNotNull(
+            rawFloat(device, deviceType, featureId),
+            rawNumber(device, deviceType, featureId)?.toFloat()
+        ).filter { it.isFinite() }
+
+    /** 电压按 V 或 0.1 V 编码，取第一个落在 100–900 V 的合理值。 */
+    private fun normalizeVoltage(raw: Float): Float? {
+        if (!raw.isFinite() || raw <= 0f) return null
+        return listOf(raw, raw / 10f).firstOrNull { it in 100f..900f }
+    }
+
+    /** 电流按 A 或 0.1 A 编码，取绝对值后挑合理值。 */
+    private fun normalizeCurrent(raw: Float): Float? {
+        val a = kotlin.math.abs(raw)
+        if (!a.isFinite() || a <= 0f) return null
+        return listOf(a, a / 10f, a / 100f).firstOrNull { it in 0.5f..400f }
+    }
+
+    /**
+     * 把车机给的功率原始值折算成 kW。不同 ROM 的编码可能是
+     * kW、0.1 kW、0.01 kW 或 W，所以列出几种量纲；
+     * 有 U×I 时选最接近的那个，没有时优先按 kW 解释。
+     */
+    private fun resolvePower(raws: List<Float>, computed: Float?): Float? {
+        val variants = raws.asSequence()
+            .filter { it.isFinite() && it > 0f && it !in POWER_SENTINELS }
+            .flatMap { raw -> sequenceOf(raw, raw / 10f, raw / 100f, raw / 1000f) }
+            .filter { it in 0.3f..200f }
+            .distinct()
+            .toList()
+        if (variants.isEmpty()) return null
+        if (computed != null && computed in 0.3f..200f) {
+            val best = variants.minByOrNull { kotlin.math.abs(it - computed) }
+            if (best != null && kotlin.math.abs(best - computed) <= maxOf(computed * 0.3f, 2f)) {
+                return best
+            }
+            return null
+        }
+        return variants.firstOrNull { it in 0.3f..150f }
+    }
+
+    /**
+     * 仪表「外接充电功率」按 0.01 kW 编码（SDK 上限 10000 = 100.00 kW）。
+     * 小于 200 的值按 kW 处理，兼容个别直接给 kW 的版本。
+     */
+    private fun normalizeExternalPower(raw: Float?): Float? {
+        if (raw == null || !raw.isFinite() || raw <= 0f) return null
+        val kw = if (raw > 200f) raw / 100f else raw
+        return kw.takeIf { it in 0.3f..150f }
+    }
 
     /** 直接调 `get(deviceType, featureId)`，返回值可能是 Integer / Float / Double。 */
     private fun rawNumber(device: Any?, deviceType: Int, featureId: Int): Number? {
@@ -455,6 +528,7 @@ class BydSource(context: Context) : VehicleSource {
         private const val DEV_STATISTIC = 1014
         private const val DEV_AC = 1000
         private const val DEV_POWER = 1005
+        private const val DEV_INSTRUMENT = 1007
         /** Power.POWER_BATTERY_REMAIN_ELECTRICITY：BMS 直接上报的剩余电量（kWh，float）。 */
         private const val FID_BATTERY_REMAIN = 0x34A00010
         /** Statistic.STATISTIC_BATTERY_HEALTHY_INDEX：电池 SOH（%）。 */
@@ -470,7 +544,14 @@ class BydSource(context: Context) : VehicleSource {
         private const val FID_CHARGE_VOLT = 1145045000      // 0x44400008
         private const val FID_CHARGE_CURRENT = 1145045016   // 0x44400018
         private const val FID_BATTERY_STATE = 876609560     // 0x34400018
-        private const val BATTERY_STATE_CHARGING = 1
+        /** 整车充电功率（kW），对应 BYDAutoChargingDevice.getChargingPower()。 */
+        private const val FID_CHARGE_POWER = 492            // 0x1ec
+        /** 直流充电时仪表大屏显示的充电功率。 */
+        private const val FID_CHARGE_POWER_DD = 842006552   // 0x32300018
+        /** 仪表「外接充电功率」，0.01 kW 编码。 */
+        private const val FID_INSTRUMENT_EXT_POWER = 1246789648 // 0x4a508010
+        /** 车机常见的「无效值」哨兵，不能当成功率。 */
+        private val POWER_SENTINELS = setOf(65535f, 6553.5f, 8191f, 4095f, -1f, -10011f)
 
         private const val AC_POWER_ON = 1
         private const val AC_TEMPERATURE_OUT = 4

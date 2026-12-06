@@ -59,6 +59,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dolphin.range.core.AppCore
+import com.dolphin.range.core.BackupStore
 import com.dolphin.range.core.BtDeviceInfo
 import com.dolphin.range.core.SourceType
 import com.dolphin.range.core.UiState
@@ -74,14 +75,21 @@ import com.dolphin.range.ui.components.SectionTitle
 import com.dolphin.range.ui.components.SurfaceCard
 import com.dolphin.range.ui.components.fmt
 import com.dolphin.range.ui.theme.DolphinPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(state: UiState, core: AppCore) {
     var showDeviceDialog by rememberSaveable { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<String?>(null) }
+    var pendingRestoreLabel by remember { mutableStateOf("") }
     val context = LocalContext.current
 
     val btPermissions = remember {
@@ -177,6 +185,17 @@ fun SettingsScreen(state: UiState, core: AppCore) {
                 )
             }
 
+            item { SectionTitle("数据备份") }
+            item {
+                BackupCard(
+                    core = core,
+                    onRestore = { text, label ->
+                        pendingRestore = text
+                        pendingRestoreLabel = label
+                    }
+                )
+            }
+
             item { SectionTitle("关于") }
             item { AboutCard() }
             item { SectionTitle("诊断") }
@@ -210,6 +229,34 @@ fun SettingsScreen(state: UiState, core: AppCore) {
             },
             dismissButton = {
                 TextButton(onClick = { showResetDialog = false }) { Text("取消") }
+            }
+        )
+    }
+
+    pendingRestore?.let { text ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            containerColor = DolphinPalette.Surface1,
+            title = { Text("恢复备份？") },
+            text = {
+                Text(
+                    "将用「$pendingRestoreLabel」里的设置、学习数据和记录替换当前数据。" +
+                        "覆盖前会先把当前数据自动备份一份。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val error = core.restoreBackup(text)
+                    pendingRestore = null
+                    Toast.makeText(
+                        context,
+                        error ?: "备份已恢复",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }) { Text("恢复", color = DolphinPalette.Green) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestore = null }) { Text("取消") }
             }
         )
     }
@@ -768,6 +815,100 @@ private fun AlertSwitchRow(
     }
 }
 
+/**
+ * 数据备份：导出 / 恢复设置、学习模型、行程和充电记录。
+ * 只读写本机文件，不联网；导出位置是「下载/海豚续航备份」。
+ */
+@Composable
+private fun BackupCard(
+    core: AppCore,
+    onRestore: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (text.isNullOrBlank()) {
+                Toast.makeText(context, "读取备份文件失败", Toast.LENGTH_LONG).show()
+            } else {
+                onRestore(text, "所选文件")
+            }
+        }
+    }
+
+    SurfaceCard {
+        Text("数据备份", color = DolphinPalette.Text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "设置、学习数据、行程和充电记录可以导出成一份 JSON 存到本机。卸载 App 会清空所有数据，卸载或换车前建议先导出一份。",
+            color = DolphinPalette.Muted,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp
+        )
+        Spacer(Modifier.height(10.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            BackupStore.autoBackup(context, core.exportBackupJson())
+                        }
+                        busy = false
+                        Toast.makeText(
+                            context,
+                            if (ok) "已导出到 ${BackupStore.autoBackupPath()}" else "导出失败，请检查存储空间",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            ) {
+                Text(
+                    if (busy) "导出中…" else "导出备份",
+                    color = if (busy) DolphinPalette.Muted else DolphinPalette.Teal,
+                    fontSize = 13.5.sp
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            TextButton(onClick = {
+                runCatching { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+            }) {
+                Text("从文件恢复", color = DolphinPalette.Teal, fontSize = 13.5.sp)
+            }
+        }
+
+        TextButton(onClick = {
+            val text = BackupStore.readAutoBackup(context)
+            if (text.isNullOrBlank()) {
+                Toast.makeText(context, "还没有自动备份", Toast.LENGTH_SHORT).show()
+            } else {
+                onRestore(text, "自动备份")
+            }
+        }) {
+            Text("使用最近的自动备份", color = DolphinPalette.TextSecondary, fontSize = 13.sp)
+        }
+
+        Text(
+            "自动备份位置：${BackupStore.autoBackupPath()}（数据变化后自动更新，保留上一份）",
+            color = DolphinPalette.Muted,
+            fontSize = 11.sp,
+            lineHeight = 14.sp
+        )
+    }
+}
 
 @Composable
 private fun AboutCard() {

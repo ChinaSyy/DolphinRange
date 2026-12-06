@@ -60,6 +60,9 @@ class AppCore(context: Context) {
     private var lastChargeSampleMs = 0L
     /** 车机明确说「不在充电」的起始时刻，连续一段时间才真正结束，避免状态抖动。 */
     private var notChargingSinceMs = 0L
+    /** 自动备份节流：最近一次写入时间和内容，避免重复写同一份数据。 */
+    private var lastAutoBackupMs = 0L
+    private var lastAutoBackupJson: String? = null
     private var lowSocAlerted = false
     private var tempHighAlerted = false
     private var tempLowAlerted = false
@@ -75,6 +78,7 @@ class AppCore(context: Context) {
         recomputeSinceCharge()
         if (cfg.overlayEnabled) OverlayService.start(appContext)
         publish(engine.snapshot(), source.reading.value, System.currentTimeMillis())
+        maybeAutoBackup(force = true)
         scope.launch {
             while (isActive) {
                 // 车速、电耗要跟仪表同步，250ms 汇总一次，四条/秒。
@@ -217,6 +221,79 @@ class AppCore(context: Context) {
         recomputeSinceCharge()
         _state.value = _state.value.copy(charges = chargesCache, activeCharge = null)
         _events.tryEmit("充电记录已清空")
+    }
+
+    /**
+     * 导出当前全部本机数据（设置、学习模型、行程、充电记录）为 JSON 文本。
+     * 只给用户自己保存，不上传。
+     */
+    fun exportBackupJson(): String = BackupStore.encode(
+        settings = cfg,
+        model = settingsStore.loadModel(),
+        trips = tripsCache,
+        charges = listOfNotNull(activeCharge) + chargesCache,
+        tripStore = tripStore,
+        chargeStore = chargeStore
+    )
+
+    /**
+     * 从备份文本恢复。返回 null 表示成功，否则返回错误提示。
+     * 覆盖前会先把当前数据自动备份一份，防止点错。
+     */
+    fun restoreBackup(text: String): String? {
+        val data = BackupStore.decode(text, tripStore, chargeStore) ?: return "备份文件无法识别"
+        runCatching { BackupStore.autoBackup(appContext, exportBackupJson()) }
+
+        val old = cfg
+        cfg = data.settings
+        settingsStore.save(cfg)
+        if (data.model != null) settingsStore.saveModel(data.model) else settingsStore.clearModel()
+        engine.reloadModel()
+
+        if (old.overlayEnabled != cfg.overlayEnabled) {
+            if (cfg.overlayEnabled) OverlayService.start(appContext) else OverlayService.stop(appContext)
+        }
+        OverlaySettingsStore.mirror(appContext, cfg.overlayEnabled, cfg.overlayOpacity, cfg.overlayForeground)
+        if (old.autoStartEnabled != cfg.autoStartEnabled) {
+            BootReceiver.setEnabled(appContext, cfg.autoStartEnabled)
+        }
+
+        // 先切数据源（它会结束旧的进行中充电），再放回备份里的记录。
+        if (old.sourceType != cfg.sourceType) switchSource(cfg.sourceType)
+
+        tripStore.save(data.trips)
+        tripsCache = data.trips
+        val ongoing = data.charges.firstOrNull { it.ongoing }
+        activeCharge = ongoing
+        chargesCache = data.charges.filterNot { it.ongoing }.sortedByDescending { it.startMs }
+        chargeStore.save(listOfNotNull(activeCharge) + chargesCache)
+
+        recomputeSinceCharge()
+        lastSoc = -1f
+        chargingUntil = 0L
+        notChargingSinceMs = 0L
+        val now = System.currentTimeMillis()
+        val reading = source.reading.value
+        val snap = if (reading.valid) engine.update(reading, cfg, now) else engine.recalc(cfg, now)
+        publish(snap, reading, now)
+        lastAutoBackupJson = null
+        maybeAutoBackup(force = true)
+        return null
+    }
+
+    /** 自动备份当前数据到「下载/海豚续航备份」，数据为空时不写。 */
+    private fun maybeAutoBackup(force: Boolean = false) {
+        if (tripsCache.isEmpty() && chargesCache.isEmpty() && activeCharge == null) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAutoBackupMs < 10 * 60_000L) return
+        val json = exportBackupJson()
+        if (json == lastAutoBackupJson) {
+            lastAutoBackupMs = now
+            return
+        }
+        lastAutoBackupMs = now
+        lastAutoBackupJson = json
+        scope.launch { BackupStore.autoBackup(appContext, json) }
     }
 
     fun resetLearning() {
@@ -460,6 +537,7 @@ class AppCore(context: Context) {
 
     private fun persistCharges() {
         chargeStore.save(listOfNotNull(activeCharge) + chargesCache)
+        maybeAutoBackup()
     }
 
     private fun expireStaleCharge() {
@@ -626,6 +704,7 @@ class AppCore(context: Context) {
         tripStore.add(record)
         tripsCache = tripStore.load()
         recomputeSinceCharge()
+        maybeAutoBackup()
         _events.tryEmit(
             String.format(
                 Locale.US,
