@@ -841,7 +841,7 @@ private fun UpdateSection() {
                 text = when {
                     upToDate -> "已是最新版本"
                     error != null -> error!!
-                    else -> "只在点击时联网，不上传任何数据"
+                    else -> "只在点击时联网，连不上会自动换备用地址"
                 },
                 color = when {
                     error != null -> DolphinPalette.Amber

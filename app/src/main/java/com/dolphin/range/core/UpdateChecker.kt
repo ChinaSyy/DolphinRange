@@ -12,7 +12,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.security.MessageDigest
 
 /**
@@ -20,12 +22,38 @@ import java.security.MessageDigest
  *
  * 只有用户点按钮时才会联网，读仓库里的静态 JSON，不上传任何车辆或使用数据。
  * 每次发版：APK 传到 GitHub Release，再更新仓库里的 release/site/update.json。
+ *
+ * 车机网络环境复杂（raw.githubusercontent.com 常被墙或很慢），
+ * 所以清单和 APK 都准备了几个备用地址，前一个失败自动换下一个。
  */
 object UpdateChecker {
 
-    /** 更新清单地址（GitHub 仓库中的静态 JSON，跟着 main 分支走）。 */
-    const val MANIFEST_URL =
+    private const val RAW_MANIFEST =
         "https://raw.githubusercontent.com/ChinaSyy/DolphinRange/main/release/site/update.json"
+
+    /**
+     * 更新清单地址，按顺序尝试。
+     *
+     * 1. GitHub raw（最新，但国内常连不上）
+     * 2. ghfast.top 代理（国内可用，实时回源）
+     * 3. gh-proxy.com 代理
+     * 4. jsDelivr（有缓存，最后才用）
+     */
+    val MANIFEST_URLS: List<String> = listOf(
+        RAW_MANIFEST,
+        "https://ghfast.top/$RAW_MANIFEST",
+        "https://gh-proxy.com/$RAW_MANIFEST",
+        "https://cdn.jsdelivr.net/gh/ChinaSyy/DolphinRange@main/release/site/update.json"
+    )
+
+    /** 主地址，保留给旧代码/文档引用。 */
+    const val MANIFEST_URL = RAW_MANIFEST
+
+    /** APK 下载的备用代理前缀，按顺序尝试。 */
+    private val APK_PROXIES = listOf(
+        "https://ghfast.top/",
+        "https://gh-proxy.com/"
+    )
 
     data class UpdateInfo(
         val versionCode: Int,
@@ -45,13 +73,31 @@ object UpdateChecker {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
     }.getOrDefault("?")
 
-    suspend fun fetch(url: String = MANIFEST_URL): Result<UpdateInfo> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(isAllowedUrl(url)) { "更新地址必须是 https" }
-            val body = httpGet(url + (if (url.contains('?')) "&" else "?") + "t=" + System.currentTimeMillis())
-            parse(body)
+    /**
+     * 依次尝试各个清单地址，返回第一个能解析成功的结果。
+     * 全部失败时抛出的异常里带「所有地址都连不上」之类的说明，方便用户判断是不是没网。
+     */
+    suspend fun fetch(urls: List<String> = MANIFEST_URLS): Result<UpdateInfo> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                var lastError: Throwable? = null
+                for (url in urls) {
+                    if (!isAllowedUrl(url)) continue
+                    try {
+                        val body = httpGet(url)
+                        return@runCatching parse(body)
+                    } catch (t: Throwable) {
+                        lastError = t
+                    }
+                }
+                throw lastError ?: IllegalStateException("没有可用的更新地址")
+            }.recoverCatching { t ->
+                throw IllegalStateException(describe(t), t)
+            }
         }
-    }
+
+    /** 兼容只传一个地址的调用。 */
+    suspend fun fetch(url: String): Result<UpdateInfo> = fetch(listOf(url))
 
     suspend fun download(
         context: Context,
@@ -64,38 +110,19 @@ object UpdateChecker {
             val target = File(dir, "DolphinRange-${info.versionName}.apk")
             if (target.exists()) target.delete()
 
-            val conn = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept", "application/octet-stream")
-            }
-            try {
-                val code = conn.responseCode
-                require(code in 200..299) { "下载失败（HTTP $code）" }
-                val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
-                conn.inputStream.use { input ->
-                    target.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var copied = 0L
-                        var lastReport = 0L
-                        while (true) {
-                            val n = input.read(buffer)
-                            if (n <= 0) break
-                            output.write(buffer, 0, n)
-                            copied += n
-                            if (total > 0 && copied - lastReport > 512 * 1024) {
-                                lastReport = copied
-                                onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
-                            }
-                        }
-                    }
+            var lastError: Throwable? = null
+            for (candidate in candidateApkUrls(info.apkUrl)) {
+                try {
+                    downloadFrom(candidate, target, info, onProgress)
+                    lastError = null
+                    break
+                } catch (t: Throwable) {
+                    lastError = t
+                    if (target.exists()) target.delete()
+                    onProgress(0f)
                 }
-                onProgress(1f)
-            } finally {
-                conn.disconnect()
             }
+            lastError?.let { throw IllegalStateException(describe(it, "下载"), it) }
 
             require(target.length() > 1_000_000L) { "下载的文件不完整" }
             if (info.sizeBytes > 0) {
@@ -109,6 +136,58 @@ object UpdateChecker {
                 }
             }
             target
+        }
+    }
+
+    /** 原始地址 + 各代理前缀，去重后按顺序返回。 */
+    private fun candidateApkUrls(apkUrl: String): List<String> {
+        val list = mutableListOf(apkUrl)
+        if (apkUrl.contains("github.com/")) {
+            for (proxy in APK_PROXIES) {
+                val candidate = proxy + apkUrl
+                if (isAllowedUrl(candidate) && candidate !in list) list += candidate
+            }
+        }
+        return list
+    }
+
+    private fun downloadFrom(
+        url: String,
+        target: File,
+        info: UpdateInfo,
+        onProgress: (Float) -> Unit
+    ) {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept", "application/octet-stream")
+        }
+        try {
+            val code = conn.responseCode
+            require(code in 200..299) { "下载失败（HTTP $code）" }
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
+            conn.inputStream.use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var copied = 0L
+                    var lastReport = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n <= 0) break
+                        output.write(buffer, 0, n)
+                        copied += n
+                        if (total > 0 && copied - lastReport > 512 * 1024) {
+                            lastReport = copied
+                            onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            }
+            onProgress(1f)
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -160,19 +239,27 @@ object UpdateChecker {
 
     private fun httpGet(url: String): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 10_000
+            connectTimeout = 8_000
+            readTimeout = 12_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Cache-Control", "no-cache")
         }
         return try {
             val code = conn.responseCode
-            require(code in 200..299) { "检查更新失败（HTTP $code）" }
+            require(code in 200..299) { "HTTP $code" }
             conn.inputStream.bufferedReader().use { it.readText() }
         } finally {
             conn.disconnect()
         }
+    }
+
+    /** 把底层异常翻译成车机上看得懂的话。 */
+    private fun describe(t: Throwable, prefix: String = "检查更新"): String = when (t) {
+        is SocketTimeoutException -> "${prefix}超时：网络太慢或连不上，请确认车机已联网后重试"
+        is UnknownHostException -> "${prefix}失败：域名解析不了，车机可能没连上网"
+        is java.net.ConnectException -> "${prefix}失败：连不上服务器，请检查网络"
+        else -> "${prefix}失败：${t.message ?: t.javaClass.simpleName}"
     }
 
     private fun sha256(file: File): String {

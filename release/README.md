@@ -8,11 +8,16 @@ App 里「设置 → 关于 → 版本更新 → 检查更新」只做一件事�
 
 | 用途 | 地址 |
 | --- | --- |
-| 版本清单 | `https://raw.githubusercontent.com/ChinaSyy/DolphinRange/main/release/site/update.json` |
-| APK | 每次发版的 GitHub Release 资源 |
+| 版本清单（主） | `https://raw.githubusercontent.com/ChinaSyy/DolphinRange/main/release/site/update.json` |
+| 版本清单（备用） | `https://ghfast.top/` + 主地址、`https://gh-proxy.com/` + 主地址、jsDelivr |
+| APK | 每次发版的 GitHub Release 资源（下载失败自动走上面两个代理） |
 
-App 里写死的只有清单地址（`UpdateChecker.MANIFEST_URL`），
-以后发版不用改代码，只更新 JSON 和 Release。
+App 里写死的是清单地址列表（`UpdateChecker.MANIFEST_URLS`），按顺序尝试，
+第一个失败就换下一个；以后发版不用改代码，只更新 JSON 和 Release。
+
+国内车机经常连不上 `raw.githubusercontent.com`（表现就是「检查更新超时」），
+所以默认会退回 `ghfast.top` / `gh-proxy.com` 代理，这两个都失败才报错，
+并且会提示是超时、域名解析不了还是连不上。
 
 ## 每次发版的步骤
 
