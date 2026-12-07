@@ -205,6 +205,11 @@ class HudServer(
                 if (navi.speedLimit > 0) json.put("speedLimit", navi.speedLimit)
                 if (navi.cameraDistM > 0) json.put("cameraDist", navi.cameraDistM)
                 if (navi.cameraSpeed > 0) json.put("cameraSpeed", navi.cameraSpeed)
+                if (navi.carDirection in 0..359) json.put("heading", navi.carDirection)
+                if (navi.lat != 0.0 && navi.lng != 0.0) {
+                    json.put("lat", navi.lat)
+                    json.put("lng", navi.lng)
+                }
             }
             val line = json.toString() + "\n"
             try {

@@ -1,6 +1,7 @@
 package com.dolphin.range.core
 
 import android.content.Context
+import android.os.SystemClock
 import com.dolphin.range.boot.BootReceiver
 import com.dolphin.range.data.BroadcastSource
 import com.dolphin.range.data.BydSource
@@ -10,6 +11,7 @@ import com.dolphin.range.data.ObdSource
 import com.dolphin.range.data.VehicleSource
 import com.dolphin.range.hud.AmapNaviReceiver
 import com.dolphin.range.hud.HudServer
+import com.dolphin.range.hud.NaviData
 import com.dolphin.range.overlay.OverlayService
 import com.dolphin.range.overlay.OverlaySettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +57,7 @@ class AppCore(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val hudServer = HudServer(scope, appContext)
     private var hudCollectJob: Job? = null
+    private var demoNaviJob: Job? = null
     private var lastTickMs = System.currentTimeMillis()
     private var lastSoc = -1f
     /** 最近一次拿到有效数据的时刻；用来判断「车辆已下电」。 */
@@ -754,9 +757,68 @@ class AppCore(context: Context) {
         )
     }
 
-    /** HUD 开启时让 BYD 直读以 50ms 只读车速，其他数据源本身的节奏不变。 */
+    /** HUD 开启时让 BYD 直读以 50ms 只读车速，其他数据源本身的节奏不变；演示模式下顺带喂模拟导航。 */
     private fun applyFastSpeed() {
         (source as? BydSource)?.setFastSpeedEnabled(cfg.hudEnabled)
+        restartDemoNavi()
+    }
+
+    /**
+     * 演示模式下每秒生成一条假导航数据轮播（巡航→直行→靠左→左转→右转带测速），
+     * 方便不开车先在家验证手机 HUD 的导航行显示。只在演示模式+HUD 开启时跑，
+     * 真实数据源下完全不存在。
+     */
+    private fun restartDemoNavi() {
+        demoNaviJob?.cancel()
+        demoNaviJob = null
+        if (!cfg.hudEnabled || cfg.sourceType != SourceType.DEMO) return
+        demoNaviJob = scope.launch {
+            var step = 0
+            while (isActive) {
+                hudServer.offerNavi(demoNaviStep(step))
+                step++
+                delay(1_000L)
+            }
+        }
+    }
+
+    private fun demoNaviStep(step: Int): NaviData {
+        val now = SystemClock.elapsedRealtime()
+        fun base(
+            icon: Int,
+            arrow: Int,
+            naviType: Int,
+            seg: Int = 0,
+            curRoad: String = "中山路",
+            nextRoad: String = "",
+            heading: Int = 45
+        ): NaviData = NaviData(
+            icon = icon,
+            arrow = arrow,
+            naviType = naviType,
+            segRemainDistM = seg,
+            routeRemainDistM = 5_200 - seg,
+            routeRemainTimeSec = 900,
+            etaText = "14:30",
+            curRoad = curRoad,
+            nextRoad = nextRoad,
+            destName = "市民中心",
+            speedLimit = 60,
+            carDirection = heading,
+            updatedAtElapsedMs = now
+        )
+        return when (step % 6) {
+            0 -> base(icon = 0, arrow = 0, naviType = 0)
+            1 -> base(icon = 59, arrow = 0, naviType = 1, seg = 800, nextRoad = "人民路")
+            2 -> base(icon = 2, arrow = 4, naviType = 1, seg = 350, nextRoad = "环城西路", heading = 80)
+            3 -> base(icon = 17, arrow = 1, naviType = 1, seg = 200, nextRoad = "解放大道", heading = 90)
+            4 -> base(icon = 17, arrow = 1, naviType = 1, seg = 80, nextRoad = "解放大道", heading = 95)
+            else -> base(icon = 26, arrow = 2, naviType = 1, seg = 1200, nextRoad = "滨江路", heading = 180)
+                .apply {
+                    cameraSpeed = 60
+                    cameraDistM = 300
+                }
+        }
     }
 
     /**

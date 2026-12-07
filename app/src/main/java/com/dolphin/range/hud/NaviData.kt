@@ -34,6 +34,10 @@ data class NaviData(
     var speedLimit: Int = 0,
     var cameraSpeed: Int = 0,
     var cameraDistM: Int = 0,
+    /** 车头朝向角度 0–359（高德 CAR_DIRECTION），-1 未知。 */
+    var carDirection: Int = -1,
+    var lat: Double = 0.0,
+    var lng: Double = 0.0,
     var isNight: Boolean = false,
     var updatedAtElapsedMs: Long = 0L
 )
@@ -67,6 +71,9 @@ object AmapNaviParser {
         bundle.getString("NEXT_ROAD_NAME")?.takeIf { it.isNotBlank() }?.let { data.nextRoad = it }
         bundle.getInt("CAMERA_SPEED", 0).takeIf { it > 0 }?.let { data.cameraSpeed = it }
         bundle.getInt("CAMERA_DIST", 0).takeIf { it > 0 }?.let { data.cameraDistM = it }
+        bundle.getInt("CAR_DIRECTION", -1).takeIf { it in 0..359 }?.let { data.carDirection = it }
+        bundle.getDouble("LAT", 0.0).takeIf { it != 0.0 }?.let { data.lat = it }
+        bundle.getDouble("LNG", 0.0).takeIf { it != 0.0 }?.let { data.lng = it }
 
         if (icon == 0) return // 巡航模式：上面这些基础字段就是全部
 
@@ -182,6 +189,7 @@ class AmapNaviReceiver : BroadcastReceiver() {
                 "icon=${data.icon} arrow=${data.arrow} seg=${data.segRemainDistM}m " +
                     "remain=${data.routeRemainDistM}m eta=${data.etaText} " +
                     "cur=${data.curRoad} next=${data.nextRoad} limit=${data.speedLimit} " +
+                    "heading=${data.carDirection} " +
                     "cam=${data.cameraSpeed}@${data.cameraDistM}m dest=${data.destName}"
             )
         }

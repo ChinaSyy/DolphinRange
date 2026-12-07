@@ -293,6 +293,7 @@ object DiagnosticExporter {
                 "最新导航数据：icon=${latest.icon} arrow=${latest.arrow} seg=${latest.segRemainDistM}m " +
                     "remain=${latest.routeRemainDistM}m eta=${latest.etaText} " +
                     "cur=${latest.curRoad} next=${latest.nextRoad} limit=${latest.speedLimit} " +
+                    "heading=${latest.carDirection} " +
                     "cam=${latest.cameraSpeed}@${latest.cameraDistM}m dest=${latest.destName}"
             )
         } else {
