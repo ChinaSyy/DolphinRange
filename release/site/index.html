@@ -81,7 +81,7 @@
 
   <section class="card">
     <div class="row">
-      <span class="pill">v1.5.6</span>
+      <span class="pill">v1.6.0</span>
       <span class="meta"><span class="dot">●</span> 最新版本</span>
     </div>
     <a class="btn" href="../../releases/latest">下载 APK · 11.1 MB</a>
@@ -89,17 +89,15 @@
       安装前请在系统设置里允许「安装未知应用」。<br>
       App 内：设置 → 关于 → 版本更新 → 检查更新。
     </p>
-    <code>SHA-256<br>968764de3fab12b0a1b8a76b7d26d4dda872d838cdf3acbc5e476a2d71394163</code>
+    <code>SHA-256<br>57e35f4b8632fa1bfc18e18c1ea4e76e0b9e6f5b996500d21182ae2985595e39</code>
   </section>
 
   <section class="card">
     <h2>这个版本改了什么</h2>
     <ul>
-      <li>新增蓝牙 HUD 推送：设置 → 手机 HUD 打开开关，变化即发低延迟推给 DolphinHud 手机 App（默认关、本机蓝牙直连）</li>
-      <li>识别对外放电：BMS 状态 11 显示放电中卡片，不再误算成充电</li>
-      <li>修复车机导出日志闪退：无系统文件选择器时直接存到「下载/海豚续航日志」</li>
-      <li>蓝牙共享入口新增比亚迪 btsetting 页面</li>
-      <li>保留 1.5.4 的共享调试记录、安装包自动清理、充电功率直读与数据备份</li>
+      <li>移除手机 HUD 相关全部功能：蓝牙车速/导航推送、设置里的「手机 HUD」卡片、高德导航广播监听与探测、演示模式导航轮播、BYD 直读 50ms 车速快速读取</li>
+      <li>车机端回到专注本机续航、充电和行程；数据源、充电记录与曲线、行程、浮窗、蓝牙共享、备份、在线更新、诊断全部保留</li>
+      <li>诊断日志不再包含高德导航段落；旧 HUD 开关会被忽略，覆盖安装即可，无需卸载</li>
     </ul>
   </section>
 
