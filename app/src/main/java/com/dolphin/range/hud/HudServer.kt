@@ -56,6 +56,7 @@ class HudServer(
     @Volatile private var cachedSpeedKmh: Float? = null
     @Volatile private var cachedSocPct: Float? = null
     @Volatile private var cachedPowerKw: Float? = null
+    @Volatile private var cachedNavi: NaviData? = null
     @Volatile private var cachedAtElapsedMs = 0L
 
     private val signal = Channel<Unit>(Channel.CONFLATED)
@@ -93,6 +94,12 @@ class HudServer(
         cachedSocPct = socPct
         cachedPowerKw = powerKw
         cachedAtElapsedMs = SystemClock.elapsedRealtime()
+        signal.trySend(Unit)
+    }
+
+    /** 高德导航广播到达时调用：缓存最新导航数据并立刻唤醒发送协程。 */
+    fun offerNavi(data: NaviData) {
+        cachedNavi = data
         signal.trySend(Unit)
     }
 
@@ -153,6 +160,7 @@ class HudServer(
         var lastSentAtElapsedMs = 0L
         var lastSentSpeedKmh: Float? = null
         var lastSentSocInt: Int? = null
+        var lastSentNavKey: String? = null
         while (coroutineContext.isActive && enabledFlag) {
             val signalled = withTimeoutOrNull(HEARTBEAT_MS) { signal.receive() } != null
             val socket = clientSocket ?: continue
@@ -160,12 +168,17 @@ class HudServer(
             val fresh = cachedAtElapsedMs != 0L && now - cachedAtElapsedMs <= STALE_MS
             val speed = if (fresh) cachedSpeedKmh else null
             val soc = if (fresh) cachedSocPct else null
+            val navi = cachedNavi?.takeIf {
+                it.updatedAtElapsedMs != 0L && now - it.updatedAtElapsedMs <= NAV_STALE_MS
+            }
+            val navKey = navi?.let { "${it.arrow}/${it.segRemainDistM}/${it.naviType}" }
 
             if (signalled && fresh) {
                 val lastSpeed = lastSentSpeedKmh
                 if (speed != null && lastSpeed != null &&
                     abs(speed - lastSpeed) < CHANGE_EPS_KMH &&
                     soc?.toInt() == lastSentSocInt &&
+                    navKey == lastSentNavKey &&
                     now - lastSentAtElapsedMs < HEARTBEAT_MS
                 ) {
                     continue
@@ -179,6 +192,20 @@ class HudServer(
                 soc?.let { json.put("soc", it.toDouble()) }
                 cachedPowerKw?.let { json.put("power", it.toDouble()) }
             }
+            if (navi != null) {
+                json.put("navType", navi.naviType)
+                json.put("navArrow", navi.arrow)
+                json.put("navIcon", navi.icon)
+                if (navi.segRemainDistM > 0) json.put("segDist", navi.segRemainDistM)
+                if (navi.routeRemainDistM > 0) json.put("routeDist", navi.routeRemainDistM)
+                if (navi.routeRemainTimeSec > 0) json.put("routeTime", navi.routeRemainTimeSec)
+                if (navi.etaText.isNotBlank()) json.put("eta", navi.etaText)
+                if (navi.curRoad.isNotBlank()) json.put("curRoad", navi.curRoad)
+                if (navi.nextRoad.isNotBlank()) json.put("nextRoad", navi.nextRoad)
+                if (navi.speedLimit > 0) json.put("speedLimit", navi.speedLimit)
+                if (navi.cameraDistM > 0) json.put("cameraDist", navi.cameraDistM)
+                if (navi.cameraSpeed > 0) json.put("cameraSpeed", navi.cameraSpeed)
+            }
             val line = json.toString() + "\n"
             try {
                 val out = socket.outputStream
@@ -187,6 +214,7 @@ class HudServer(
                 lastSentAtElapsedMs = now
                 lastSentSpeedKmh = speed
                 lastSentSocInt = soc?.toInt()
+                lastSentNavKey = navKey
             } catch (_: Exception) {
                 closeClient(socket)
             }
@@ -208,6 +236,8 @@ class HudServer(
 
         /** 数据缓存多久没更新算过期：过期后只发不含 speed 的行。 */
         private const val STALE_MS = 2_000L
+        /** 高德导航广播多久没新数据算过期：过期后不再带导航字段。 */
+        private const val NAV_STALE_MS = 5_000L
         /** 无变化时多久发一帧心跳行保活。 */
         private const val HEARTBEAT_MS = 1_000L
         /** 蓝牙不可用/无权限时的重试间隔。 */

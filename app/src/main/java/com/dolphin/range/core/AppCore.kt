@@ -8,6 +8,7 @@ import com.dolphin.range.data.DemoSource
 import com.dolphin.range.data.ManualSource
 import com.dolphin.range.data.ObdSource
 import com.dolphin.range.data.VehicleSource
+import com.dolphin.range.hud.AmapNaviReceiver
 import com.dolphin.range.hud.HudServer
 import com.dolphin.range.overlay.OverlayService
 import com.dolphin.range.overlay.OverlaySettingsStore
@@ -84,6 +85,7 @@ class AppCore(context: Context) {
         scope.launch(Dispatchers.IO) { runCatching { UpdateChecker.cleanupAfterUpdate(appContext) } }
         if (cfg.overlayEnabled) OverlayService.start(appContext)
         hudServer.setEnabled(cfg.hudEnabled)
+        AmapNaviReceiver.callback = { data -> hudServer.offerNavi(data) }
         applyFastSpeed()
         restartHudCollect()
         publish(engine.snapshot(), source.reading.value, System.currentTimeMillis())

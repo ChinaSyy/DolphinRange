@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dolphin.range.core.AppCore
 import com.dolphin.range.core.BackupStore
 import com.dolphin.range.core.BtDeviceInfo
+import com.dolphin.range.core.NavDebug
 import com.dolphin.range.core.SourceType
 import com.dolphin.range.core.TetherDebug
 import com.dolphin.range.core.UiState
@@ -939,6 +940,23 @@ private fun HudCard(state: UiState, core: AppCore, onNeedBtPermission: () -> Uni
                 lineHeight = 15.sp
             )
         }
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = {
+            NavDebug.startProbe()
+            Toast.makeText(
+                context,
+                "已开始记录 60 秒：请在高德里开始一次导航（或巡航），然后回来导出诊断日志",
+                Toast.LENGTH_LONG
+            ).show()
+        }) {
+            Text("记录高德导航广播 60 秒", color = DolphinPalette.Teal, fontSize = 13.5.sp)
+        }
+        Text(
+            "记录窗口里会把高德发出的导航广播原始字段写进诊断日志，用来确认转向/距离等字段；导航数据本身在 HUD 开关打开时会实时推给手机。",
+            color = DolphinPalette.Muted,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp
+        )
     }
 }
 
