@@ -98,9 +98,11 @@ data class VehicleReading(
     val chargeVoltageV: Float? = null,
     /** 车机上报的充电电流（A，取绝对值）。 */
     val chargeCurrentA: Float? = null,
-    /**
-     * 车机 BMS 的充电状态原值：
-     * 0 就绪、1 充电中、2 充电结束、3 放电、4 终止、15 未充电/放电。
+    /** 车机报告的对外放电功率（kW），只有确认有可靠来源时才非空。
+     *  2021 海豚实测放电时充电/仪表功率 FID 全是无效值，暂时保持为空。 */
+    val dischargePowerKw: Float? = null,
+    /** 车机 BMS 的充电状态原值：
+     *  0 就绪、1 充电中、2 充电结束、3 放电、4 终止、11 放电中（DiLink 3.0 实测）、15 未充电/放电。
      * 用来判断「真的在充电」以及比 SOC 更早发现充电结束。
      */
     val chargeBatteryState: Int? = null,
@@ -233,6 +235,8 @@ data class UiState(
     /** 车机上报的空调开关状态，读不到为 null。只用于显示，不参与电耗估算。 */
     val hvacOn: Boolean? = null,
     val chargePowerKw: Float? = null,
+    /** 车机报告的对外放电功率（kW），暂时没有可靠来源，保持为空。 */
+    val dischargePowerKw: Float? = null,
     val chargeRemainMin: Int? = null,
     val chargeGunConnected: Boolean? = null,
     val chargeGunLabel: String? = null,
@@ -261,4 +265,8 @@ data class UiState(
     val sinceChargeWh: Float = 0f,
     val sinceChargeSinceMs: Long = 0L,
     val obdPaired: List<BtDeviceInfo> = emptyList()
-)
+) {
+    /** BMS 状态 3 或 11（DiLink 3.0 实测放电中）。 */
+    val isDischarging: Boolean
+        get() = chargeBatteryState == 3 || chargeBatteryState == 11
+}

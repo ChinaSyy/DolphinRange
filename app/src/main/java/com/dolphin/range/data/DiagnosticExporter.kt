@@ -51,6 +51,7 @@ object DiagnosticExporter {
             appendLine()
             appendLine("== 充电 ==")
             appendLine("充电功率：${state.chargePowerKw}")
+            appendLine("放电功率：${state.dischargePowerKw}")
             appendLine("剩余分钟：${state.chargeRemainMin}")
             appendLine("枪连接：${state.chargeGunConnected} / ${state.chargeGunLabel}")
             appendLine("充电电压：${state.chargeVoltageV} V")

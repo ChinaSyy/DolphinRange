@@ -165,7 +165,9 @@ private fun LazyListScope.headerItem(
 
 private fun LazyListScope.liveOrIdleItem(state: UiState, core: AppCore) {
     item {
-        if (state.activeCharge != null || state.charging) {
+        if (state.isDischarging) {
+            DischargeCard(state)
+        } else if (state.activeCharge != null || state.charging) {
             LiveChargeCard(state, core)
         } else {
             IdleChargeCard(state)
@@ -396,6 +398,93 @@ private fun LiveChargeCard(state: UiState, core: AppCore) {
 }
 
 @Composable
+private fun DischargeCard(state: UiState) {
+    val soc = state.socPct.coerceIn(0f, 100f)
+    val stateLabel = batteryStateLabel(state.chargeBatteryState)
+    SurfaceCard(borderColor = DolphinPalette.Amber.copy(alpha = 0.4f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stateLabel ?: "正在对外放电",
+                color = DolphinPalette.Amber,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.width(8.dp))
+            Pill(
+                if (state.chargeGunConnected == true) "放电枪已连接" else "车机报告放电中",
+                DolphinPalette.Amber,
+                dot = false
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = soc.roundToInt().toString(),
+                color = DolphinPalette.Text,
+                fontSize = 49.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-1).sp
+            )
+            Text(
+                text = "%",
+                color = DolphinPalette.Muted,
+                fontSize = 16.5.sp,
+                modifier = Modifier.padding(bottom = 9.dp, start = 3.dp)
+            )
+            Spacer(Modifier.weight(1f))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "放电功率",
+                    color = DolphinPalette.Muted,
+                    fontSize = 11.5.sp
+                )
+                Text(
+                    text = state.dischargePowerKw?.let { "${fmt(it, 1)} kW" } ?: "车机未提供",
+                    color = DolphinPalette.Amber,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "当前剩余 ${fmt(state.remainingKwh, 1)} kWh",
+                    color = DolphinPalette.Muted,
+                    fontSize = 11.5.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(50))
+                .background(DolphinPalette.Outline)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(soc / 100f)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(DolphinPalette.Amber)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            MiniStat("电池电压", state.chargeVoltageV?.let { "${fmt(it, 0)} V" } ?: "—")
+            MiniStat("充电模块电流", state.chargeCurrentA?.let { "${fmt(it, 1)} A" } ?: "—")
+            MiniStat("状态", stateLabel ?: "放电中")
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "放电时车机各功率字段实测都是无效值，所以不拿电流×电压冒充放电功率，也不会误记成充电；" +
+                "接上负载后电流原始值仍会出现在诊断日志里。",
+            color = DolphinPalette.Muted,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp
+        )
+    }
+}
+
+@Composable
 private fun IdleChargeCard(state: UiState) {
     val gunConnected = state.chargeGunConnected
     val stateLabel = batteryStateLabel(state.chargeBatteryState)
@@ -555,7 +644,7 @@ private fun batteryStateLabel(state: Int?): String? = when (state) {
     0 -> "就绪"
     1 -> "充电中"
     2 -> "已充满"
-    3 -> "放电中"
+    3, 11 -> "放电中"
     4 -> "充电终止"
     13 -> "充电暂停"
     15 -> "未充电"

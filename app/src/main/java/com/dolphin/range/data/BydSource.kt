@@ -225,7 +225,15 @@ class BydSource(context: Context) : VehicleSource {
                 .firstNotNullOfOrNull { normalizeExternalPower(it) }
         val batteryState = rawInt(charging, DEV_CHARGING, FID_BATTERY_STATE)
             ?.takeIf { it in 0..15 }
-        val chargePower = typedPower ?: computedPower ?: externalPower ?: fidPower
+        // 放电中（3 或 DiLink 3.0 实测的 11）时：各功率 FID 实测全是无效值
+        // （492=-1、0x32300018=65535、仪表外接=104858），唯一非空的 U×I 约
+        // 345V×1A≈0.4kW 并非充电功率，不能拿来判充电，否则会误建充电记录。
+        val discharging = batteryState == 3 || batteryState == 11
+        val chargePower = if (discharging) {
+            null
+        } else {
+            typedPower ?: computedPower ?: externalPower ?: fidPower
+        }
         ChargeDebug.set(buildString {
             appendLine("getChargingPower = ${typedRaw ?: "null"}")
             appendLine("FID 492(float/int) = ${chargeValues(charging, FID_CHARGE_POWER)}")
@@ -234,14 +242,14 @@ class BydSource(context: Context) : VehicleSource {
             appendLine("电流原始 = ${chargeValues(charging, FID_CHARGE_CURRENT)} → $chargeCurrent")
             appendLine("U×I = ${computedPower ?: "null"} kW")
             appendLine("仪表外接功率原始 = ${deviceValues(instrument, DEV_INSTRUMENT, FID_INSTRUMENT_EXT_POWER)} → $externalPower")
-            appendLine("BMS 状态 = ${batteryState ?: "null"}，枪状态 = ${rawInt(charging, DEV_CHARGING, FID_GUN_CONNECT_STATE)}")
-            appendLine("最终采用 = ${chargePower ?: "null"} kW（typed=$typedPower, fid=$fidPower）")
+            appendLine("BMS 状态 = ${batteryState ?: "null"}，枪状态 = ${rawInt(charging, DEV_CHARGING, FID_GUN_CONNECT_STATE)}，放电判定 = $discharging")
+            appendLine("最终采用 = ${chargePower ?: "null"} kW（typed=$typedPower, fid=$fidPower${if (discharging) ", 放电中故意不采用 U×I=$computedPower" else ""}）")
         })
         val restHour = rawInt(charging, DEV_CHARGING, FID_FULL_REST_HOUR)
             ?.takeIf { it in 0..24 }
         val restMinute = rawInt(charging, DEV_CHARGING, FID_FULL_REST_MINUTE)
             ?.takeIf { it in 0..59 }
-        val remainMin = if (chargePower != null || restHour != null || restMinute != null) {
+        val remainMin = if (!discharging && (chargePower != null || restHour != null || restMinute != null)) {
             ((restHour ?: 0) * 60 + (restMinute ?: 0)).takeIf { it > 0 }
         } else {
             null
@@ -293,6 +301,8 @@ class BydSource(context: Context) : VehicleSource {
             carTripEnergyWh = carTripEnergyWh,
             hvacOn = hvacOn,
             chargePowerKw = chargePower,
+            // 实测放电时没有可靠功率来源，故意留空，不拿 U×I 的小电流冒充放电功率。
+            dischargePowerKw = null,
             chargeRemainMin = remainMin,
             chargeGunConnected = gunConnected,
             chargeGunLabel = gunLabel,

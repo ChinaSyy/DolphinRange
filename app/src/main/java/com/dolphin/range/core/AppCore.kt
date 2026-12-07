@@ -359,9 +359,13 @@ class AppCore(context: Context) {
         }
 
         // 车机 BMS 的「充电中」最可靠；其次是真实充电功率；都没有时退回 SOC 上升判断。
+        // 放电中（状态 3 / 11）一票否决：即便个别功率残值非空，也不许开充电记录。
+        val carDischarging = reading.chargeBatteryState == 3 || reading.chargeBatteryState == 11
         val carCharging = reading.chargeBatteryState == 1
-        val realCharging = (reading.chargePowerKw ?: 0f) > 0.2f || carCharging
-        val socRiseCharging = lastSoc >= 0f && soc > lastSoc + 0.35f && speed < 2f
+        val realCharging = !carDischarging &&
+            ((reading.chargePowerKw ?: 0f) > 0.2f || carCharging)
+        val socRiseCharging = !carDischarging &&
+            lastSoc >= 0f && soc > lastSoc + 0.35f && speed < 2f
         val chargingNow = cfgNow.sourceType.providesRealVehicleData() &&
             speed < 2f && (realCharging || socRiseCharging)
         if (chargingNow) {
@@ -652,6 +656,7 @@ class AppCore(context: Context) {
             batteryC = snap.batteryC,
             hvacOn = reading.hvacOn,
             chargePowerKw = reading.chargePowerKw,
+            dischargePowerKw = reading.dischargePowerKw,
             chargeRemainMin = reading.chargeRemainMin,
             chargeGunConnected = reading.chargeGunConnected,
             chargeGunLabel = reading.chargeGunLabel,
@@ -670,9 +675,10 @@ class AppCore(context: Context) {
             tripEnergyWh = tripEnergy,
             tripDurationMs = tracker.durationMs(now),
             tripAvgSpeed = tracker.avgSpeed(),
-            charging = (reading.chargePowerKw ?: 0f) > 0.2f ||
-                reading.chargeBatteryState == 1 ||
-                now < chargingUntil || activeCharge != null,
+            charging = !(reading.chargeBatteryState == 3 || reading.chargeBatteryState == 11) &&
+                ((reading.chargePowerKw ?: 0f) > 0.2f ||
+                    reading.chargeBatteryState == 1 ||
+                    now < chargingUntil || activeCharge != null),
             learnedBaseWhKm = engine.learnedBase(),
             learnedKm = engine.learnedKm(),
             settings = cfg,
