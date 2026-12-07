@@ -1,8 +1,8 @@
 {
-  "versionCode": 35,
-  "versionName": "1.5.2",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.5.2/DolphinRange-v1.5.2.apk",
-  "sha256": "dc3e27a0f22392f703a65a446a694f0e319926a42219a1a8f0b148d8f5ad50b1",
-  "sizeBytes": 11571337,
-  "notes": "1. 修复车机上点「安装」报「No Activity found to handle Intent …MANAGE_UNKNOWN_APP_SOURCES」：现在先直接打开系统安装器，打不开才去设置页，并依次尝试应用详情、安全、系统设置\n2. 新增「另存安装包到下载目录」：车机限制 App 内安装时，可把 APK 存到「下载/海豚续航更新」，用系统文件管理器安装\n3. 下载完成后不再因为设置页打不开而中断，安装入口保留可重试\n4. 其余同 1.5.1：充电功率直读车机、数据备份、充电原始值诊断"
+  "versionCode": 36,
+  "versionName": "1.5.3",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.5.3/DolphinRange-v1.5.3.apk",
+  "sha256": "188e5644b4f1be53c1f7fed9164e2200c1d153d1798704587192d631bf676ca9",
+  "sizeBytes": 11587717,
+  "notes": "1. 安装成功后自动删除安装包：下次启动确认版本已更新，就删掉 App 缓存里下载的 APK 和「下载/海豚续航更新」里另存的那份\n2. 安装被取消或失败时不会删除，方便重试\n3. 其余同 1.5.2：修复车机安装器入口、充电功率直读车机、数据备份"
 }

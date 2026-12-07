@@ -76,6 +76,8 @@ class AppCore(context: Context) {
         OverlaySettingsStore.mirror(appContext, cfg.overlayEnabled, cfg.overlayOpacity, cfg.overlayForeground)
         expireStaleCharge()
         recomputeSinceCharge()
+        // 更新安装成功后，把下载/另存的 APK 删掉，避免白占十几 MB。
+        scope.launch(Dispatchers.IO) { runCatching { UpdateChecker.cleanupAfterUpdate(appContext) } }
         if (cfg.overlayEnabled) OverlayService.start(appContext)
         publish(engine.snapshot(), source.reading.value, System.currentTimeMillis())
         maybeAutoBackup(force = true)

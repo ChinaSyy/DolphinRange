@@ -1128,12 +1128,12 @@ private fun UpdateSection() {
                         val downloaded = apk
                         if (downloaded != null) {
                             installHint = null
-                            UpdateChecker.install(context, downloaded)
+                            UpdateChecker.install(context, downloaded, current.versionCode)
                                 .onSuccess { outcome ->
                                     when (outcome) {
                                         UpdateChecker.InstallOutcome.LAUNCHED -> {
                                             needPermission = false
-                                            installHint = "已打开系统安装器，按提示完成安装。若没看到安装界面，可点「另存安装包」后用文件管理器安装。"
+                                            installHint = "已打开系统安装器，按提示完成安装。安装成功后，下载的安装包会在下次启动时自动删除。"
                                         }
                                         UpdateChecker.InstallOutcome.SETTINGS_OPENED -> {
                                             needPermission = true

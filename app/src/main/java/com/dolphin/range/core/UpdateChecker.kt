@@ -397,7 +397,7 @@ object UpdateChecker {
      * 而且系统里根本没有 `MANAGE_UNKNOWN_APP_SOURCES` 这个页面，
      * 以前先跳设置会直接 ActivityNotFound，安装器反而没机会打开。
      */
-    fun install(context: Context, apk: File): Result<InstallOutcome> = runCatching {
+    fun install(context: Context, apk: File, targetVersionCode: Int): Result<InstallOutcome> = runCatching {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -407,6 +407,7 @@ object UpdateChecker {
             .setDataAndType(uri, APK_MIME)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         if (runCatching { context.startActivity(request) }.isSuccess) {
+            markInstalling(context, targetVersionCode, apk)
             return@runCatching InstallOutcome.LAUNCHED
         }
         if (openInstallSettings(context)) {
@@ -478,6 +479,77 @@ object UpdateChecker {
         }
     }
 
+    /** 记下「正在安装哪个版本」，安装成功重启后据此删除残留的安装包。 */
+    private fun markInstalling(context: Context, versionCode: Int, apk: File) {
+        context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_PENDING_VERSION_CODE, versionCode)
+            .putString(KEY_PENDING_APK_NAME, apk.name)
+            .apply()
+    }
+
+    /**
+     * App 启动时调用：如果新版本确实已经装上（或装上了更新的版本），
+     * 就删掉缓存里下载的 APK 和「下载/海豚续航更新」里另存的那份。
+     * 安装被取消/失败时版本号没变，文件会保留，方便重试。
+     */
+    fun cleanupAfterUpdate(context: Context) {
+        val prefs = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+        val pending = prefs.getInt(KEY_PENDING_VERSION_CODE, 0)
+        if (pending <= 0) return
+        if (currentVersionCode(context) < pending) return
+
+        val name = prefs.getString(KEY_PENDING_APK_NAME, null)
+        if (!name.isNullOrBlank()) {
+            runCatching { File(context.cacheDir, "updates/$name").delete() }
+            runCatching { deleteExported(context, name) }
+        }
+        // 顺手清掉缓存目录里的旧安装包；当前版本的包可能是刚从市场下载的，先留着。
+        runCatching {
+            val current = "DolphinRange-${currentVersionName(context)}.apk"
+            File(context.cacheDir, "updates").listFiles()?.forEach {
+                if (it.isFile && it.name != current) it.delete()
+            }
+        }
+        prefs.edit().clear().apply()
+    }
+
+    /** 删除「下载/海豚续航更新」里由本 App 另存的同名 APK。 */
+    private fun deleteExported(context: Context, name: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val relative = "${Environment.DIRECTORY_DOWNLOADS}/$EXPORT_DIR/"
+            resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Downloads._ID),
+                "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH}=?",
+                arrayOf(name, relative),
+                null
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    runCatching {
+                        resolver.delete(
+                            Uri.withAppendedPath(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                id.toString()
+                            ),
+                            null,
+                            null
+                        )
+                    }
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                EXPORT_DIR
+            )
+            runCatching { File(dir, name).delete() }
+        }
+    }
+
     /** 本地调试只放行模拟器回环地址，正式地址必须是 https。 */
     private fun isAllowedUrl(url: String): Boolean =
         url.startsWith("https://") ||
@@ -540,6 +612,9 @@ object UpdateChecker {
     private const val USER_AGENT = "DolphinRange-Updater/1.0"
     private const val APK_MIME = "application/vnd.android.package-archive"
     private const val EXPORT_DIR = "海豚续航更新"
+    private const val UPDATE_PREFS = "dolphin_update"
+    private const val KEY_PENDING_VERSION_CODE = "pendingVersionCode"
+    private const val KEY_PENDING_APK_NAME = "pendingApkName"
 
     /** 测速时每个地址先拉这么多字节。 */
     private const val PROBE_BYTES = 64 * 1024L

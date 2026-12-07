@@ -81,7 +81,7 @@
 
   <section class="card">
     <div class="row">
-      <span class="pill">v1.5.2</span>
+      <span class="pill">v1.5.3</span>
       <span class="meta"><span class="dot">●</span> 最新版本</span>
     </div>
     <a class="btn" href="../../releases/latest">下载 APK · 11.0 MB</a>
@@ -89,17 +89,17 @@
       安装前请在系统设置里允许「安装未知应用」。<br>
       App 内：设置 → 关于 → 版本更新 → 检查更新。
     </p>
-    <code>SHA-256<br>dc3e27a0f22392f703a65a446a694f0e319926a42219a1a8f0b148d8f5ad50b1</code>
+    <code>SHA-256<br>188e5644b4f1be53c1f7fed9164e2200c1d153d1798704587192d631bf676ca9</code>
   </section>
 
   <section class="card">
     <h2>这个版本改了什么</h2>
     <ul>
-      <li>修复车机上点「安装」报 No Activity found（MANAGE_UNKNOWN_APP_SOURCES）的问题：先直接打开系统安装器，失败才去设置页</li>
-      <li>设置页依次尝试应用详情 → 安全 → 系统设置，不再因为某个入口不存在而中断</li>
-      <li>新增「另存安装包到下载目录」：车机限制 App 内安装时，用系统文件管理器手动安装</li>
-      <li>充电功率直接读车机：充电模块 → 电压 × 电流 → 仪表「外接充电功率」→ 充电功能码</li>
-      <li>保留 1.5.1 的数据备份与充电原始值诊断</li>
+      <li>安装成功后自动删除安装包：下次启动确认版本已更新，就清掉缓存里的 APK 和另存到下载目录的那份</li>
+      <li>安装被取消或失败时保留文件，方便重试</li>
+      <li>修复车机安装报 No Activity found（MANAGE_UNKNOWN_APP_SOURCES）的问题：先直接打开系统安装器</li>
+      <li>支持「另存安装包到下载目录」，车机限制 App 内安装时用文件管理器手动安装</li>
+      <li>保留 1.5.1 的充电功率直读与数据备份</li>
     </ul>
   </section>
 
