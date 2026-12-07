@@ -6,10 +6,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import com.dolphin.range.core.NavDebug
 import com.dolphin.range.core.TetherDebug
 import com.dolphin.range.core.UiState
-import com.dolphin.range.hud.AmapNaviState
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -242,12 +240,6 @@ object DiagnosticExporter {
         out.appendLine("---- 共享调试记录 ----")
         out.appendLine(TetherDebug.snapshot(context))
         out.appendLine()
-        out.appendLine("---- 高德导航探测 ----")
-        out.appendLine(navProbeInfo(context))
-        out.appendLine()
-        out.appendLine("---- 导航广播记录（探测窗口内）----")
-        out.appendLine(NavDebug.snapshot(context))
-        out.appendLine()
         out.appendLine("---- dumpsys tethering ----")
         out.appendLine(execCap("dumpsys tethering").ifBlank { "（被拒绝或没有输出）" })
         out.appendLine()
@@ -260,46 +252,6 @@ object DiagnosticExporter {
                 .ifBlank { "（不可读）" }
         )
         return out.toString()
-    }
-
-    /** 导航侧静态探测：高德是否安装、比亚迪导航 SDK 类是否存在、广播接收计数、最新一份导航数据。 */
-    private fun navProbeInfo(context: Context): String {
-        val out = StringBuilder()
-        val pm = context.packageManager
-        for ((pkg, label) in listOf(
-            "com.autonavi.amapauto" to "高德地图车机版",
-            "com.baidu.mapauto" to "百度地图车机版",
-            "com.baidu.BaiduMap" to "百度地图"
-        )) {
-            val version = runCatching {
-                pm.getPackageInfo(pkg, 0).versionName
-            }.getOrNull()
-            out.appendLine("$label ($pkg)：${version ?: "未安装"}")
-        }
-        val sdkCandidates = listOf(
-            "android.hardware.bydauto.navigation.BYDAutoNavigationDevice",
-            "android.hardware.bydauto.navi.BYDAutoNaviDevice",
-            "android.hardware.bydauto.automotive.navigation.BYDAutoNavigationDevice"
-        )
-        out.appendLine(
-            "比亚迪导航 SDK 类：" + sdkCandidates.joinToString("；") { candidate ->
-                "$candidate=${runCatching { Class.forName(candidate); "有" }.getOrDefault("无")}"
-            }
-        )
-        out.appendLine("高德广播接收计数（进程启动以来）：${NavDebug.countersText()}")
-        val latest = AmapNaviState.current
-        if (latest != null) {
-            out.appendLine(
-                "最新导航数据：icon=${latest.icon} arrow=${latest.arrow} seg=${latest.segRemainDistM}m " +
-                    "remain=${latest.routeRemainDistM}m eta=${latest.etaText} " +
-                    "cur=${latest.curRoad} next=${latest.nextRoad} limit=${latest.speedLimit} " +
-                    "heading=${latest.carDirection} " +
-                    "cam=${latest.cameraSpeed}@${latest.cameraDistM}m dest=${latest.destName}"
-            )
-        } else {
-            out.appendLine("最新导航数据：（还没收到过，在高德里开始一次导航再导出）")
-        }
-        return out.toString().trim()
     }
 
     /** 无「另存为」界面时的落盘目录。 */

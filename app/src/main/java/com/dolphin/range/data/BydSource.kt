@@ -38,11 +38,6 @@ class BydSource(context: Context) : VehicleSource {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
-    private var speedJob: Job? = null
-
-    /** HUD 开启时以 50ms 只读车速，把延迟从全量轮询的 250ms 压到最低；不增加其他字段的读取频率。 */
-    @Volatile
-    private var fastSpeedEnabled = false
 
     private val _reading = MutableStateFlow(
         VehicleReading(
@@ -80,46 +75,9 @@ class BydSource(context: Context) : VehicleSource {
         }
     }
 
-    fun setFastSpeedEnabled(on: Boolean) {
-        if (fastSpeedEnabled == on) return
-        fastSpeedEnabled = on
-        if (!on) {
-            speedJob?.cancel()
-            speedJob = null
-            return
-        }
-        if (speedJob?.isActive == true) return
-        speedJob = scope.launch {
-            while (isActive && fastSpeedEnabled) {
-                val device = speed
-                if (device == null) {
-                    delay(200L)
-                    continue
-                }
-                val value = runCatching {
-                    callDouble(device, "getCurrentSpeed")?.toFloat()
-                }.getOrNull()?.takeIf { it in 0f..220f }
-                if (value != null) {
-                    val current = _reading.value
-                    val old = current.speedKmh
-                    if (old == null || kotlin.math.abs(value - old) >= 0.05f) {
-                        _reading.value = current.copy(
-                            speedKmh = value,
-                            timestampMs = System.currentTimeMillis()
-                        )
-                    }
-                }
-                delay(FAST_SPEED_MS)
-            }
-        }
-    }
-
     override fun stop() {
         job?.cancel()
         job = null
-        speedJob?.cancel()
-        speedJob = null
-        fastSpeedEnabled = false
         statistic = null
         speed = null
         ac = null
@@ -566,7 +524,6 @@ class BydSource(context: Context) : VehicleSource {
 
     companion object {
         private const val POLL_MS = 250L
-        private const val FAST_SPEED_MS = 50L
         private const val RETRY_MS = 5_000L
 
         private const val SDK_STATISTIC = "android.hardware.bydauto.statistic.BYDAutoStatisticDevice"

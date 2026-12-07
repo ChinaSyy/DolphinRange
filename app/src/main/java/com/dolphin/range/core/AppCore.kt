@@ -1,7 +1,6 @@
 package com.dolphin.range.core
 
 import android.content.Context
-import android.os.SystemClock
 import com.dolphin.range.boot.BootReceiver
 import com.dolphin.range.data.BroadcastSource
 import com.dolphin.range.data.BydSource
@@ -9,9 +8,6 @@ import com.dolphin.range.data.DemoSource
 import com.dolphin.range.data.ManualSource
 import com.dolphin.range.data.ObdSource
 import com.dolphin.range.data.VehicleSource
-import com.dolphin.range.hud.AmapNaviReceiver
-import com.dolphin.range.hud.HudServer
-import com.dolphin.range.hud.NaviData
 import com.dolphin.range.overlay.OverlayService
 import com.dolphin.range.overlay.OverlaySettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -22,7 +18,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -55,9 +50,6 @@ class AppCore(context: Context) {
     val events = _events.asSharedFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val hudServer = HudServer(scope, appContext)
-    private var hudCollectJob: Job? = null
-    private var demoNaviJob: Job? = null
     private var lastTickMs = System.currentTimeMillis()
     private var lastSoc = -1f
     /** 最近一次拿到有效数据的时刻；用来判断「车辆已下电」。 */
@@ -87,10 +79,6 @@ class AppCore(context: Context) {
         // 更新安装成功后，把下载/另存的 APK 删掉，避免白占十几 MB。
         scope.launch(Dispatchers.IO) { runCatching { UpdateChecker.cleanupAfterUpdate(appContext) } }
         if (cfg.overlayEnabled) OverlayService.start(appContext)
-        hudServer.setEnabled(cfg.hudEnabled)
-        AmapNaviReceiver.callback = { data -> hudServer.offerNavi(data) }
-        applyFastSpeed()
-        restartHudCollect()
         publish(engine.snapshot(), source.reading.value, System.currentTimeMillis())
         maybeAutoBackup(force = true)
         scope.launch {
@@ -156,11 +144,6 @@ class AppCore(context: Context) {
                 }
                 else -> Unit
             }
-        }
-
-        if (old.hudEnabled != new.hudEnabled) {
-            hudServer.setEnabled(new.hudEnabled)
-            applyFastSpeed()
         }
 
         val reading = source.reading.value
@@ -279,9 +262,6 @@ class AppCore(context: Context) {
 
         // 先切数据源（它会结束旧的进行中充电），再放回备份里的记录。
         if (old.sourceType != cfg.sourceType) switchSource(cfg.sourceType)
-        hudServer.setEnabled(cfg.hudEnabled)
-        applyFastSpeed()
-        restartHudCollect()
 
         tripStore.save(data.trips)
         tripsCache = data.trips
@@ -683,7 +663,6 @@ class AppCore(context: Context) {
             chargeVoltageV = reading.chargeVoltageV,
             chargeCurrentA = reading.chargeCurrentA,
             chargeBatteryState = reading.chargeBatteryState,
-            hudConnected = hudServer.clientConnected.value,
             tirePressureKpa = reading.tirePressureKpa,
             activeCharge = activeCharge,
             charges = chargesCache,
@@ -757,117 +736,12 @@ class AppCore(context: Context) {
         )
     }
 
-    /** HUD 开启时让 BYD 直读以 50ms 只读车速，其他数据源本身的节奏不变；演示模式下顺带喂模拟导航。 */
-    private fun applyFastSpeed() {
-        (source as? BydSource)?.setFastSpeedEnabled(cfg.hudEnabled)
-        restartDemoNavi()
-    }
-
-    /**
-     * 演示模式下每秒生成一条假导航数据轮播（巡航→直行→靠左→左转→右转带测速），
-     * 方便不开车先在家验证手机 HUD 的导航行显示。只在演示模式+HUD 开启时跑，
-     * 真实数据源下完全不存在。
-     */
-    private fun restartDemoNavi() {
-        demoNaviJob?.cancel()
-        demoNaviJob = null
-        if (!cfg.hudEnabled || cfg.sourceType != SourceType.DEMO) return
-        demoNaviJob = scope.launch {
-            var step = 0
-            while (isActive) {
-                hudServer.offerNavi(demoNaviStep(step))
-                step++
-                delay(1_000L)
-            }
-        }
-    }
-
-    private fun demoNaviStep(step: Int): NaviData {
-        val now = SystemClock.elapsedRealtime()
-        // 模拟位置沿路线持续往前走（每步约 40 米），不然地图页收到数据也不知道往哪动。
-        val simLat = 31.298886 + step * 0.00035
-        val simLng = 121.485000 + step * 0.00018
-        fun base(
-            icon: Int,
-            arrow: Int,
-            naviType: Int,
-            seg: Int = 0,
-            curRoad: String = "中山路",
-            nextRoad: String = "",
-            heading: Int = 45
-        ): NaviData = NaviData(
-            icon = icon,
-            arrow = arrow,
-            naviType = naviType,
-            segRemainDistM = seg,
-            routeRemainDistM = 5_200 - seg,
-            routeRemainTimeSec = 900,
-            etaText = "14:30",
-            curRoad = curRoad,
-            nextRoad = nextRoad,
-            destName = "市民中心",
-            speedLimit = 60,
-            carDirection = heading,
-            lat = simLat,
-            lng = simLng,
-            updatedAtElapsedMs = now
-        )
-        return when (step % 6) {
-            0 -> base(icon = 0, arrow = 0, naviType = 0)
-            1 -> base(icon = 59, arrow = 0, naviType = 1, seg = 800, nextRoad = "人民路")
-                .apply {
-                    laneIcons = listOf(0, 0, 0)
-                    laneAdvised = listOf(false, true, false)
-                }
-            2 -> base(icon = 2, arrow = 4, naviType = 1, seg = 350, nextRoad = "环城西路", heading = 80)
-                .apply {
-                    laneIcons = listOf(0, 1, 2)
-                    laneAdvised = listOf(false, false, true)
-                }
-            3 -> base(icon = 17, arrow = 1, naviType = 1, seg = 200, nextRoad = "解放大道", heading = 90)
-                .apply {
-                    laneIcons = listOf(2, 2, 0)
-                    laneAdvised = listOf(true, false, false)
-                }
-            4 -> base(icon = 17, arrow = 1, naviType = 1, seg = 80, nextRoad = "解放大道", heading = 95)
-                .apply {
-                    laneIcons = listOf(2, 0)
-                    laneAdvised = listOf(true, false)
-                }
-            else -> base(icon = 26, arrow = 2, naviType = 1, seg = 1200, nextRoad = "滨江路", heading = 180)
-                .apply {
-                    cameraSpeed = 60
-                    cameraDistM = 300
-                    laneIcons = listOf(0, 3)
-                    laneAdvised = listOf(false, true)
-                }
-        }
-    }
-
-    /**
-     * 直接收集当前数据源的 reading 流喂给 HUD，绕开 250ms 的 tick 汇总，
-     * 这样车速一变（直读模式下最快约 50ms 一帧）就能立刻推送。
-     * 数据无效时不 offer，HudServer 的缓存会过期并改发无车速行。
-     */
-    private fun restartHudCollect() {
-        hudCollectJob?.cancel()
-        hudCollectJob = scope.launch {
-            source.reading.collect { reading ->
-                if (reading.valid) {
-                    hudServer.offer(reading.speedKmh, reading.socPct, reading.powerKw)
-                }
-            }
-        }
-    }
-
     private fun switchSource(type: SourceType) {
         val now = System.currentTimeMillis()
         activeCharge?.let { finishCharge(now, engine.snapshot().socPct, it) }
         runCatching { source.stop() }
         source = createSource(type)
         source.start()
-        applyFastSpeed()
-        restartHudCollect()
         lastSoc = -1f
         chargingUntil = 0L
         engine.resetTripTrend()

@@ -4,7 +4,7 @@
 而是根据当前 SOC、电池容量、SOH、环境温度、车速和空调功率，实时估算「还能跑多少公里」。
 
 - 包名：`com.dolphin.range`
-- 版本：`1.5.7`
+- 版本：`1.6.0`
 - 最低系统：Android 7.0（API 24）
 - 界面：简体中文，深色车载风格；手机竖屏、车机横屏均适配
 - 全部数据只保存在本机，不联网、不上传
@@ -16,8 +16,8 @@
 已经编译好的 APK（两个位置内容相同）：
 
 ```
-默认项目/DolphinRange-v1.5.7.apk
-DolphinRange/release/site/DolphinRange-v1.5.7.apk
+默认项目/DolphinRange-v1.6.0.apk
+DolphinRange/release/site/DolphinRange-v1.6.0.apk
 ```
 
 也可以直接从 GitHub 下载最新版：
