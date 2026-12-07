@@ -1,8 +1,8 @@
 {
-  "versionCode": 34,
-  "versionName": "1.5.1",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.5.1/DolphinRange-v1.5.1.apk",
-  "sha256": "26ab2788cc79264868d3615c10e0898f0459284442de61aebf29980a0ff1ec22",
+  "versionCode": 35,
+  "versionName": "1.5.2",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.5.2/DolphinRange-v1.5.2.apk",
+  "sha256": "dc3e27a0f22392f703a65a446a694f0e319926a42219a1a8f0b148d8f5ad50b1",
   "sizeBytes": 11571337,
-  "notes": "1. 充电功率改为直接读车机：充电模块 getChargingPower → 电压 × 电流 → 仪表「外接充电功率」（仪表盘显示值）→ 充电功能码\n2. 修复部分 DiLink 3.0 上 BMS 状态读不到时，明明在充电却只显示估算功率的问题\n3. 电压、电流自动识别 0.1 单位，避免读到值却因为超范围被丢弃\n4. 设置页新增「数据备份」：一键导出/恢复设置、学习数据、行程和充电记录，并自动备份到「下载/海豚续航备份」\n5. 诊断导出新增充电原始返回值，方便排查车机功率字段\n6. 其余同 1.5.0"
+  "notes": "1. 修复车机上点「安装」报「No Activity found to handle Intent …MANAGE_UNKNOWN_APP_SOURCES」：现在先直接打开系统安装器，打不开才去设置页，并依次尝试应用详情、安全、系统设置\n2. 新增「另存安装包到下载目录」：车机限制 App 内安装时，可把 APK 存到「下载/海豚续航更新」，用系统文件管理器安装\n3. 下载完成后不再因为设置页打不开而中断，安装入口保留可重试\n4. 其余同 1.5.1：充电功率直读车机、数据备份、充电原始值诊断"
 }

@@ -977,6 +977,7 @@ private fun UpdateSection() {
     var speed by remember { mutableStateOf(0f) }
     var apk by remember { mutableStateOf<File?>(null) }
     var needPermission by remember { mutableStateOf(false) }
+    var installHint by remember { mutableStateOf<String?>(null) }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -1036,6 +1037,7 @@ private fun UpdateSection() {
                     info = null
                     apk = null
                     needPermission = false
+                    installHint = null
                 }
             },
             containerColor = DolphinPalette.Surface1,
@@ -1086,12 +1088,32 @@ private fun UpdateSection() {
                     if (apk != null && !downloading) {
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            if (needPermission) "请在系统设置里允许安装本应用，然后回来再点一次「安装」。"
-                            else "已下载并通过 SHA-256 校验。",
+                            text = installHint ?: if (needPermission) {
+                                "请在系统设置里允许安装本应用，然后回来再点一次「安装」。"
+                            } else {
+                                "已下载并通过 SHA-256 校验。"
+                            },
                             color = if (needPermission) DolphinPalette.Amber else DolphinPalette.Green,
                             fontSize = 12.sp,
                             lineHeight = 16.sp
                         )
+                        TextButton(
+                            enabled = !downloading,
+                            onClick = {
+                                val downloaded = apk ?: return@TextButton
+                                scope.launch {
+                                    val saved = withContext(Dispatchers.IO) {
+                                        UpdateChecker.exportApk(context, downloaded)
+                                    }
+                                    installHint = saved.fold(
+                                        onSuccess = { "已另存到「$it」，可用系统文件管理器安装。" },
+                                        onFailure = { "保存失败：${it.message}" }
+                                    )
+                                }
+                            }
+                        ) {
+                            Text("另存安装包到下载目录", color = DolphinPalette.Teal, fontSize = 12.5.sp)
+                        }
                     }
                     if (error != null) {
                         Spacer(Modifier.height(8.dp))
@@ -1105,20 +1127,23 @@ private fun UpdateSection() {
                     onClick = {
                         val downloaded = apk
                         if (downloaded != null) {
-                            val canInstall = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-                                context.packageManager.canRequestPackageInstalls()
+                            installHint = null
                             UpdateChecker.install(context, downloaded)
+                                .onSuccess { outcome ->
+                                    when (outcome) {
+                                        UpdateChecker.InstallOutcome.LAUNCHED -> {
+                                            needPermission = false
+                                            installHint = "已打开系统安装器，按提示完成安装。若没看到安装界面，可点「另存安装包」后用文件管理器安装。"
+                                        }
+                                        UpdateChecker.InstallOutcome.SETTINGS_OPENED -> {
+                                            needPermission = true
+                                            installHint = "已打开设置页。如果找不到「安装未知应用」，请点下面的「另存安装包」，再用系统文件管理器安装。"
+                                        }
+                                    }
+                                }
                                 .onFailure {
                                     error = "无法启动安装器：${it.message}"
                                 }
-                            if (canInstall) {
-                                // 安装器已经拉起，关掉对话框让用户继续系统流程。
-                                info = null
-                                apk = null
-                                needPermission = false
-                            } else {
-                                needPermission = true
-                            }
                         } else {
                             downloading = true
                             progress = 0f
@@ -1130,6 +1155,7 @@ private fun UpdateSection() {
                                         downloading = false
                                         speed = 0f
                                         apk = it
+                                        installHint = null
                                     }
                                     .onFailure {
                                         downloading = false
@@ -1158,6 +1184,7 @@ private fun UpdateSection() {
                         info = null
                         apk = null
                         needPermission = false
+                        installHint = null
                     }
                 ) { Text("以后再说") }
             }

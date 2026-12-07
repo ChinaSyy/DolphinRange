@@ -4,7 +4,7 @@
 而是根据当前 SOC、电池容量、SOH、环境温度、车速和空调功率，实时估算「还能跑多少公里」。
 
 - 包名：`com.dolphin.range`
-- 版本：`1.5.1`
+- 版本：`1.5.2`
 - 最低系统：Android 7.0（API 24）
 - 界面：简体中文，深色车载风格；手机竖屏、车机横屏均适配
 - 全部数据只保存在本机，不联网、不上传
@@ -16,8 +16,8 @@
 已经编译好的 APK（两个位置内容相同）：
 
 ```
-默认项目/DolphinRange-v1.5.1.apk
-DolphinRange/release/site/DolphinRange-v1.5.1.apk
+默认项目/DolphinRange-v1.5.2.apk
+DolphinRange/release/site/DolphinRange-v1.5.2.apk
 ```
 
 也可以直接从 GitHub 下载最新版：
@@ -28,6 +28,11 @@ DolphinRange/release/site/DolphinRange-v1.5.1.apk
 装好后可在「设置 → 关于 → 版本更新」点「检查更新」：只有点击时联网，读取仓库里的一份
 静态 `update.json`，下载新 APK 并校验 SHA-256 后交给系统安装器。发布流程见
 [`release/README.md`](release/README.md)。
+
+如果车机不允许 App 直接拉起安装器（部分 DiLink 3.0 会报
+`No Activity found to handle Intent …MANAGE_UNKNOWN_APP_SOURCES`），1.5.2 起会改为
+直接打开系统安装器；仍然打不开时，可在更新弹窗里点「另存安装包到下载目录」，
+再到系统「文件管理 → 下载/海豚续航更新」手动安装。
 
 也可以在本机重新编译：
 

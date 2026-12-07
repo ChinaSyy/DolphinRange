@@ -1,9 +1,12 @@
 package com.dolphin.range.core
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -383,29 +386,96 @@ object UpdateChecker {
             setRequestProperty("User-Agent", USER_AGENT)
         }
 
-    /** 打开系统安装器。Android 8 起需要用户先允许「安装未知应用」。 */
-    fun install(context: Context, apk: File): Result<Unit> = runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !context.packageManager.canRequestPackageInstalls()
-        ) {
-            context.startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            return@runCatching
-        }
+    /** 安装器是否真的被拉起；仅打开了设置页时返回 SETTINGS_OPENED。 */
+    enum class InstallOutcome { LAUNCHED, SETTINGS_OPENED }
+
+    /**
+     * 打开系统安装器。
+     *
+     * 注意顺序：先直接拉起安装器，失败后才去设置页。
+     * 部分车机（DiLink 3.0）的 `canRequestPackageInstalls()` 会误报 false，
+     * 而且系统里根本没有 `MANAGE_UNKNOWN_APP_SOURCES` 这个页面，
+     * 以前先跳设置会直接 ActivityNotFound，安装器反而没机会打开。
+     */
+    fun install(context: Context, apk: File): Result<InstallOutcome> = runCatching {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
             apk
         )
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+        val request = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, APK_MIME)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(request) }.isSuccess) {
+            return@runCatching InstallOutcome.LAUNCHED
+        }
+        if (openInstallSettings(context)) {
+            InstallOutcome.SETTINGS_OPENED
+        } else {
+            throw IllegalStateException("车机没有可用的安装器，请把 APK 复制到 U 盘，用系统文件管理器安装")
+        }
+    }
+
+    /** 依次尝试几个可能存在的设置页，返回是否成功打开。 */
+    private fun openInstallSettings(context: Context): Boolean {
+        val candidates = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                )
+            }
+            add(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}")
+                )
+            )
+            add(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            add(Intent(Settings.ACTION_SETTINGS))
+        }
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(intent) }.isSuccess) return true
+        }
+        return false
+    }
+
+    /**
+     * 把已下载的 APK 另存到「下载/海豚续航更新」。
+     * 系统安装器被车机限制时，可以到系统文件管理器里手动安装。
+     * Android 10+ 走 MediaStore，不需要存储权限。
+     */
+    fun exportApk(context: Context, apk: File): Result<String> = runCatching {
+        val name = apk.name.ifBlank { "DolphinRange.apk" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val relative = "${Environment.DIRECTORY_DOWNLOADS}/$EXPORT_DIR/"
+            val uri = resolver.insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(MediaStore.Downloads.MIME_TYPE, APK_MIME)
+                    put(MediaStore.Downloads.RELATIVE_PATH, relative)
+                }
+            ) ?: throw IllegalStateException("无法创建下载文件")
+            resolver.openOutputStream(uri)?.use { out ->
+                apk.inputStream().use { it.copyTo(out) }
+            } ?: throw IllegalStateException("无法写入下载文件")
+            "下载/$EXPORT_DIR/$name"
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                EXPORT_DIR
+            )
+            if (!dir.exists()) dir.mkdirs()
+            val target = File(dir, name)
+            apk.copyTo(target, overwrite = true)
+            target.absolutePath
+        }
     }
 
     /** 本地调试只放行模拟器回环地址，正式地址必须是 https。 */
@@ -468,6 +538,8 @@ object UpdateChecker {
     }
 
     private const val USER_AGENT = "DolphinRange-Updater/1.0"
+    private const val APK_MIME = "application/vnd.android.package-archive"
+    private const val EXPORT_DIR = "海豚续航更新"
 
     /** 测速时每个地址先拉这么多字节。 */
     private const val PROBE_BYTES = 64 * 1024L

@@ -81,7 +81,7 @@
 
   <section class="card">
     <div class="row">
-      <span class="pill">v1.5.1</span>
+      <span class="pill">v1.5.2</span>
       <span class="meta"><span class="dot">●</span> 最新版本</span>
     </div>
     <a class="btn" href="../../releases/latest">下载 APK · 11.0 MB</a>
@@ -89,18 +89,17 @@
       安装前请在系统设置里允许「安装未知应用」。<br>
       App 内：设置 → 关于 → 版本更新 → 检查更新。
     </p>
-    <code>SHA-256<br>26ab2788cc79264868d3615c10e0898f0459284442de61aebf29980a0ff1ec22</code>
+    <code>SHA-256<br>dc3e27a0f22392f703a65a446a694f0e319926a42219a1a8f0b148d8f5ad50b1</code>
   </section>
 
   <section class="card">
     <h2>这个版本改了什么</h2>
     <ul>
-      <li>充电功率直接读车机：充电模块 → 电压 × 电流 → 仪表「外接充电功率」（仪表盘显示值）→ 充电功能码</li>
-      <li>修复 BMS 状态读不到时，明明在充电却只显示「估算功率」的问题</li>
-      <li>电压、电流自动识别 0.1 单位，读到 1105 也能正确算成 110.5 A</li>
-      <li>设置页新增「数据备份」：导出/恢复设置、学习数据、行程和充电记录，并自动备份到本机下载目录</li>
-      <li>诊断导出新增充电原始返回值，方便排查车机功率字段</li>
-      <li>其余同 1.5.0：充电曲线、时长统计、枪类型显示和两栏布局</li>
+      <li>修复车机上点「安装」报 No Activity found（MANAGE_UNKNOWN_APP_SOURCES）的问题：先直接打开系统安装器，失败才去设置页</li>
+      <li>设置页依次尝试应用详情 → 安全 → 系统设置，不再因为某个入口不存在而中断</li>
+      <li>新增「另存安装包到下载目录」：车机限制 App 内安装时，用系统文件管理器手动安装</li>
+      <li>充电功率直接读车机：充电模块 → 电压 × 电流 → 仪表「外接充电功率」→ 充电功能码</li>
+      <li>保留 1.5.1 的数据备份与充电原始值诊断</li>
     </ul>
   </section>
 
