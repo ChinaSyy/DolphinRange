@@ -81,25 +81,25 @@
 
   <section class="card">
     <div class="row">
-      <span class="pill">v1.5.3</span>
+      <span class="pill">v1.5.4</span>
       <span class="meta"><span class="dot">●</span> 最新版本</span>
     </div>
-    <a class="btn" href="../../releases/latest">下载 APK · 11.0 MB</a>
+    <a class="btn" href="../../releases/latest">下载 APK · 11.4 MB</a>
     <p class="meta">
       安装前请在系统设置里允许「安装未知应用」。<br>
       App 内：设置 → 关于 → 版本更新 → 检查更新。
     </p>
-    <code>SHA-256<br>188e5644b4f1be53c1f7fed9164e2200c1d153d1798704587192d631bf676ca9</code>
+    <code>SHA-256<br>9c2e77b10349058754198bf1df3513a91f2c1ca7e10b8c508d448b47d9865f48</code>
   </section>
 
   <section class="card">
     <h2>这个版本改了什么</h2>
     <ul>
-      <li>安装成功后自动删除安装包：下次启动确认版本已更新，就清掉缓存里的 APK 和另存到下载目录的那份</li>
-      <li>安装被取消或失败时保留文件，方便重试</li>
-      <li>修复车机安装报 No Activity found（MANAGE_UNKNOWN_APP_SOURCES）的问题：先直接打开系统安装器</li>
-      <li>支持「另存安装包到下载目录」，车机限制 App 内安装时用文件管理器手动安装</li>
-      <li>保留 1.5.1 的充电功率直读与数据备份</li>
+      <li>修复「蓝牙共享网络 → 打开」跳成 Wi-Fi 页：车机没有标准共享页时，改为直接拉起设置包里带 Tether 的页面</li>
+      <li>共享助手兜底：落在网络页时先点进「热点和网络共享」，再找蓝牙共享开关</li>
+      <li>新增共享调试记录：设置 → 车机网络 → 记录 60 秒，手动开一次共享后导出诊断日志，能看到系统页面和类名</li>
+      <li>诊断日志新增「网络共享设置入口」和「最近打开过的设置页」</li>
+      <li>保留 1.5.3 的安装包自动清理、充电功率直读与数据备份</li>
     </ul>
   </section>
 

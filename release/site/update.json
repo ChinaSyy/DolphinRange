@@ -1,8 +1,8 @@
 {
-  "versionCode": 36,
-  "versionName": "1.5.3",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.5.3/DolphinRange-v1.5.3.apk",
-  "sha256": "188e5644b4f1be53c1f7fed9164e2200c1d153d1798704587192d631bf676ca9",
-  "sizeBytes": 11587717,
-  "notes": "1. 安装成功后自动删除安装包：下次启动确认版本已更新，就删掉 App 缓存里下载的 APK 和「下载/海豚续航更新」里另存的那份\n2. 安装被取消或失败时不会删除，方便重试\n3. 其余同 1.5.2：修复车机安装器入口、充电功率直读车机、数据备份"
+  "versionCode": 37,
+  "versionName": "1.5.4",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.5.4/DolphinRange-v1.5.4.apk",
+  "sha256": "9c2e77b10349058754198bf1df3513a91f2c1ca7e10b8c508d448b47d9865f48",
+  "sizeBytes": 11904488,
+  "notes": "1. 修复设置页「蓝牙共享网络 → 打开」跳成 Wi-Fi 页：车机没有 TETHER_SETTINGS 时，改为枚举设置包里带 Tether 的页面直连\n2. 共享助手兜底：落到网络页时自动点进「热点和网络共享」，再找蓝牙共享开关\n3. 新增共享调试记录：设置 → 车机网络 → 记录 60 秒，手动开一次共享后导出诊断日志，可看到系统页面和类名\n4. 诊断日志新增「网络共享设置入口」与「最近打开过的设置页」\n5. 其余同 1.5.3：安装成功后自动删除安装包、充电功率直读车机、数据备份"
 }
