@@ -784,6 +784,9 @@ class AppCore(context: Context) {
 
     private fun demoNaviStep(step: Int): NaviData {
         val now = SystemClock.elapsedRealtime()
+        // 模拟位置沿路线持续往前走（每步约 40 米），不然地图页收到数据也不知道往哪动。
+        val simLat = 31.298886 + step * 0.00035
+        val simLng = 121.485000 + step * 0.00018
         fun base(
             icon: Int,
             arrow: Int,
@@ -805,6 +808,8 @@ class AppCore(context: Context) {
             destName = "市民中心",
             speedLimit = 60,
             carDirection = heading,
+            lat = simLat,
+            lng = simLng,
             updatedAtElapsedMs = now
         )
         return when (step % 6) {
