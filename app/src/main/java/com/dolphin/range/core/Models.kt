@@ -41,7 +41,9 @@ data class AppSettings(
     val obdSpeedPid: String = "010D",
     val obdTempPid: String = "015C",
     val obdPollMs: Int = 1000,
-    val obdSocScale: String = "percent255"
+    val obdSocScale: String = "percent255",
+    /** 是否通过蓝牙把车速推给手机 HUD App。默认关，数据只在本机蓝牙内传输。 */
+    val hudEnabled: Boolean = false
 ) {
     val variantLabel: String
         get() = when {
@@ -243,6 +245,8 @@ data class UiState(
     val chargeVoltageV: Float? = null,
     val chargeCurrentA: Float? = null,
     val chargeBatteryState: Int? = null,
+    /** HUD 手机是否已通过蓝牙连上（仅设置页显示用）。 */
+    val hudConnected: Boolean = false,
     val tirePressureKpa: List<Int>? = null,
     val activeCharge: ChargeRecord? = null,
     val charges: List<ChargeRecord> = emptyList(),

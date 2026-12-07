@@ -1,0 +1,218 @@
+package com.dolphin.range.hud
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothServerSocket
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.util.UUID
+import kotlin.math.abs
+
+/**
+ * 蓝牙 SPP 服务端：把车速/SOC/功率以 NDJSON 推给手机 HUD App。
+ *
+ * 低延迟设计（不是周期轮询）：
+ *  - [offer] 只缓存最新值并往一个 conflated Channel 里塞信号，不做 IO；
+ *  - 发送协程被信号立刻唤醒就写出，正常一帧延迟只有 SPP 传输本身；
+ *  - 只有车速变化 ≥0.3 km/h 或 SOC 整数变化时才发新行，稳速时靠 1 秒
+ *    心跳行保活，避免接收端把恒定车速误判成陈旧数据；
+ *  - 缓存超过 2 秒没更新（数据源断了）就改发不含 speed 的行，接收端
+ *    收到后立刻显示无数据，绝不把最后一帧车速一直挂着骗人。
+ *
+ * 任何蓝牙异常都就地吞掉回到等待状态，绝不抛给 AppCore。
+ * 只读车辆数据、只往已配对的本机手机发，不联网。
+ */
+class HudServer(
+    private val scope: CoroutineScope,
+    context: Context
+) {
+    private val appContext = context.applicationContext
+
+    @Volatile
+    private var enabledFlag = false
+    val enabled: Boolean get() = enabledFlag
+
+    private val _clientConnected = MutableStateFlow(false)
+    val clientConnected: StateFlow<Boolean> = _clientConnected.asStateFlow()
+
+    @Volatile private var cachedSpeedKmh: Float? = null
+    @Volatile private var cachedSocPct: Float? = null
+    @Volatile private var cachedPowerKw: Float? = null
+    @Volatile private var cachedAtElapsedMs = 0L
+
+    private val signal = Channel<Unit>(Channel.CONFLATED)
+
+    private var acceptJob: Job? = null
+    private var sendJob: Job? = null
+
+    @Volatile private var serverSocket: BluetoothServerSocket? = null
+    @Volatile private var clientSocket: BluetoothSocket? = null
+
+    fun setEnabled(on: Boolean) {
+        synchronized(this) {
+            if (enabledFlag == on) return
+            enabledFlag = on
+            if (on) {
+                signal.tryReceive()
+                acceptJob = scope.launch(Dispatchers.IO) { acceptLoop() }
+                sendJob = scope.launch(Dispatchers.IO) { sendLoop() }
+            } else {
+                acceptJob?.cancel()
+                sendJob?.cancel()
+                acceptJob = null
+                sendJob = null
+                closeClient(clientSocket)
+                runCatching { serverSocket?.close() }
+                serverSocket = null
+                _clientConnected.value = false
+            }
+        }
+    }
+
+    /** 只被 AppCore 的数据流收集协程调用：赋值 + 塞信号，不做 IO。 */
+    fun offer(speedKmh: Float?, socPct: Float?, powerKw: Float?) {
+        cachedSpeedKmh = speedKmh
+        cachedSocPct = socPct
+        cachedPowerKw = powerKw
+        cachedAtElapsedMs = SystemClock.elapsedRealtime()
+        signal.trySend(Unit)
+    }
+
+    private fun hasConnectPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        return ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun adapter(): BluetoothAdapter? = runCatching {
+        val manager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        @Suppress("DEPRECATION")
+        manager?.adapter ?: BluetoothAdapter.getDefaultAdapter()
+    }.getOrNull()
+
+    private suspend fun acceptLoop() {
+        while (coroutineContext.isActive && enabledFlag) {
+            // 权限后补授权也能自动恢复，不用关开开关。
+            if (!hasConnectPermission()) {
+                delay(RETRY_MS)
+                continue
+            }
+            val adapter = adapter()
+            if (adapter == null) {
+                delay(RETRY_MS)
+                continue
+            }
+            val server = runCatching {
+                adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SPP_UUID)
+            }.getOrNull()
+            if (server == null) {
+                delay(RETRY_MS)
+                continue
+            }
+            serverSocket = server
+            try {
+                while (coroutineContext.isActive && enabledFlag) {
+                    // accept 会一直等下一个连接：旧客户端还活着时新连接也能进来并替换它；
+                    // 旧连接的存活由发送协程的写失败来发现并关闭。
+                    val client = runCatching { server.accept() }.getOrNull() ?: break
+                    synchronized(this) {
+                        runCatching { clientSocket?.close() }
+                        clientSocket = client
+                    }
+                    _clientConnected.value = true
+                }
+            } finally {
+                runCatching { server.close() }
+                if (serverSocket === server) serverSocket = null
+            }
+            delay(RETRY_MS)
+        }
+    }
+
+    private suspend fun sendLoop() {
+        var lastSentAtElapsedMs = 0L
+        var lastSentSpeedKmh: Float? = null
+        var lastSentSocInt: Int? = null
+        while (coroutineContext.isActive && enabledFlag) {
+            val signalled = withTimeoutOrNull(HEARTBEAT_MS) { signal.receive() } != null
+            val socket = clientSocket ?: continue
+            val now = SystemClock.elapsedRealtime()
+            val fresh = cachedAtElapsedMs != 0L && now - cachedAtElapsedMs <= STALE_MS
+            val speed = if (fresh) cachedSpeedKmh else null
+            val soc = if (fresh) cachedSocPct else null
+
+            if (signalled && fresh) {
+                val lastSpeed = lastSentSpeedKmh
+                if (speed != null && lastSpeed != null &&
+                    abs(speed - lastSpeed) < CHANGE_EPS_KMH &&
+                    soc?.toInt() == lastSentSocInt &&
+                    now - lastSentAtElapsedMs < HEARTBEAT_MS
+                ) {
+                    continue
+                }
+            }
+
+            val json = JSONObject()
+            json.put("ts", System.currentTimeMillis())
+            if (fresh) {
+                speed?.let { json.put("speed", it.toDouble()) }
+                soc?.let { json.put("soc", it.toDouble()) }
+                cachedPowerKw?.let { json.put("power", it.toDouble()) }
+            }
+            val line = json.toString() + "\n"
+            try {
+                val out = socket.outputStream
+                out.write(line.toByteArray(Charsets.UTF_8))
+                out.flush()
+                lastSentAtElapsedMs = now
+                lastSentSpeedKmh = speed
+                lastSentSocInt = soc?.toInt()
+            } catch (_: Exception) {
+                closeClient(socket)
+            }
+        }
+    }
+
+    private fun closeClient(socket: BluetoothSocket?) {
+        if (socket == null) return
+        synchronized(this) {
+            if (clientSocket === socket) clientSocket = null
+        }
+        _clientConnected.value = false
+        runCatching { socket.close() }
+    }
+
+    companion object {
+        private const val SERVICE_NAME = "DolphinHUD"
+        private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+        /** 数据缓存多久没更新算过期：过期后只发不含 speed 的行。 */
+        private const val STALE_MS = 2_000L
+        /** 无变化时多久发一帧心跳行保活。 */
+        private const val HEARTBEAT_MS = 1_000L
+        /** 蓝牙不可用/无权限时的重试间隔。 */
+        private const val RETRY_MS = 2_000L
+        /** 小于这个变化不立刻发，等心跳一起发即可。 */
+        private const val CHANGE_EPS_KMH = 0.3f
+    }
+}

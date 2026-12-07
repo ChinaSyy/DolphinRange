@@ -30,7 +30,8 @@ class SettingsStore(context: Context) {
             obdSpeedPid = prefs.getString("obd_speed_pid", d.obdSpeedPid) ?: d.obdSpeedPid,
             obdTempPid = prefs.getString("obd_temp_pid", d.obdTempPid) ?: d.obdTempPid,
             obdPollMs = prefs.getInt("obd_poll_ms", d.obdPollMs),
-            obdSocScale = prefs.getString("obd_soc_scale", d.obdSocScale) ?: d.obdSocScale
+            obdSocScale = prefs.getString("obd_soc_scale", d.obdSocScale) ?: d.obdSocScale,
+            hudEnabled = prefs.getBoolean("hud_enabled", d.hudEnabled)
         )
     }
 
@@ -57,6 +58,7 @@ class SettingsStore(context: Context) {
             .putString("obd_temp_pid", s.obdTempPid)
             .putInt("obd_poll_ms", s.obdPollMs)
             .putString("obd_soc_scale", s.obdSocScale)
+            .putBoolean("hud_enabled", s.hudEnabled)
             .apply()
     }
 

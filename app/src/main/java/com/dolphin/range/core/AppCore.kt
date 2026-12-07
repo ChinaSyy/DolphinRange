@@ -8,6 +8,7 @@ import com.dolphin.range.data.DemoSource
 import com.dolphin.range.data.ManualSource
 import com.dolphin.range.data.ObdSource
 import com.dolphin.range.data.VehicleSource
+import com.dolphin.range.hud.HudServer
 import com.dolphin.range.overlay.OverlayService
 import com.dolphin.range.overlay.OverlaySettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -50,6 +52,8 @@ class AppCore(context: Context) {
     val events = _events.asSharedFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val hudServer = HudServer(scope, appContext)
+    private var hudCollectJob: Job? = null
     private var lastTickMs = System.currentTimeMillis()
     private var lastSoc = -1f
     /** 最近一次拿到有效数据的时刻；用来判断「车辆已下电」。 */
@@ -79,6 +83,9 @@ class AppCore(context: Context) {
         // 更新安装成功后，把下载/另存的 APK 删掉，避免白占十几 MB。
         scope.launch(Dispatchers.IO) { runCatching { UpdateChecker.cleanupAfterUpdate(appContext) } }
         if (cfg.overlayEnabled) OverlayService.start(appContext)
+        hudServer.setEnabled(cfg.hudEnabled)
+        applyFastSpeed()
+        restartHudCollect()
         publish(engine.snapshot(), source.reading.value, System.currentTimeMillis())
         maybeAutoBackup(force = true)
         scope.launch {
@@ -144,6 +151,11 @@ class AppCore(context: Context) {
                 }
                 else -> Unit
             }
+        }
+
+        if (old.hudEnabled != new.hudEnabled) {
+            hudServer.setEnabled(new.hudEnabled)
+            applyFastSpeed()
         }
 
         val reading = source.reading.value
@@ -262,6 +274,9 @@ class AppCore(context: Context) {
 
         // 先切数据源（它会结束旧的进行中充电），再放回备份里的记录。
         if (old.sourceType != cfg.sourceType) switchSource(cfg.sourceType)
+        hudServer.setEnabled(cfg.hudEnabled)
+        applyFastSpeed()
+        restartHudCollect()
 
         tripStore.save(data.trips)
         tripsCache = data.trips
@@ -663,6 +678,7 @@ class AppCore(context: Context) {
             chargeVoltageV = reading.chargeVoltageV,
             chargeCurrentA = reading.chargeCurrentA,
             chargeBatteryState = reading.chargeBatteryState,
+            hudConnected = hudServer.clientConnected.value,
             tirePressureKpa = reading.tirePressureKpa,
             activeCharge = activeCharge,
             charges = chargesCache,
@@ -736,12 +752,35 @@ class AppCore(context: Context) {
         )
     }
 
+    /** HUD 开启时让 BYD 直读以 50ms 只读车速，其他数据源本身的节奏不变。 */
+    private fun applyFastSpeed() {
+        (source as? BydSource)?.setFastSpeedEnabled(cfg.hudEnabled)
+    }
+
+    /**
+     * 直接收集当前数据源的 reading 流喂给 HUD，绕开 250ms 的 tick 汇总，
+     * 这样车速一变（直读模式下最快约 50ms 一帧）就能立刻推送。
+     * 数据无效时不 offer，HudServer 的缓存会过期并改发无车速行。
+     */
+    private fun restartHudCollect() {
+        hudCollectJob?.cancel()
+        hudCollectJob = scope.launch {
+            source.reading.collect { reading ->
+                if (reading.valid) {
+                    hudServer.offer(reading.speedKmh, reading.socPct, reading.powerKw)
+                }
+            }
+        }
+    }
+
     private fun switchSource(type: SourceType) {
         val now = System.currentTimeMillis()
         activeCharge?.let { finishCharge(now, engine.snapshot().socPct, it) }
         runCatching { source.stop() }
         source = createSource(type)
         source.start()
+        applyFastSpeed()
+        restartHudCollect()
         lastSoc = -1f
         chargingUntil = 0L
         engine.resetTripTrend()

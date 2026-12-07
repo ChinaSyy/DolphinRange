@@ -114,6 +114,21 @@ fun SettingsScreen(state: UiState, core: AppCore) {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+    val hudPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) core.updateSettings { it.copy(hudEnabled = true) }
+    }
+    val askHudPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            hudPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+    }
     val askNotificationPermission: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
@@ -171,6 +186,9 @@ fun SettingsScreen(state: UiState, core: AppCore) {
 
             item { SectionTitle("显示与浮窗") }
             item { LifecycleCard(overlay, state = state, core = core) }
+
+            item { SectionTitle("手机 HUD") }
+            item { HudCard(state, core, askHudPermission) }
 
             item { SectionTitle("车机网络") }
             item { NetworkCard() }
@@ -876,6 +894,52 @@ private fun tetherSettingIntents(context: Context): List<Intent> {
     intents += Intent(Settings.ACTION_WIRELESS_SETTINGS)
     intents += Intent(Settings.ACTION_SETTINGS)
     return intents
+}
+
+@Composable
+private fun HudCard(state: UiState, core: AppCore, onNeedBtPermission: () -> Unit) {
+    val s = state.settings
+    val context = LocalContext.current
+    val hasBtPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+    SurfaceCard {
+        Text(
+            "把车速即时推给已配对的手机 HUD App，本机蓝牙直连、不联网；车机端数据一变就立刻发送，没有周期等待。",
+            color = DolphinPalette.Muted,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        AlertSwitchRow(
+            title = "HUD 车速推送（蓝牙）",
+            subtitle = when {
+                state.hudConnected -> "手机已连接"
+                !s.hudEnabled -> "关闭时不发送任何车辆数据"
+                !hasBtPermission -> "缺少蓝牙连接权限，打开时会申请"
+                else -> "等待手机连接：先在手机上与车机配对，再打开 HUD App"
+            },
+            checked = s.hudEnabled,
+            onCheckedChange = { enabled ->
+                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasBtPermission) {
+                    onNeedBtPermission()
+                } else {
+                    core.updateSettings { it.copy(hudEnabled = enabled) }
+                }
+            }
+        )
+        if (s.hudEnabled && !s.overlayEnabled) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "提示：推送随 App 进程存活，建议同时开启上面的悬浮窗保活，退到后台灭屏后也更可靠。",
+                color = DolphinPalette.Muted,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp
+            )
+        }
+    }
 }
 
 @Composable
