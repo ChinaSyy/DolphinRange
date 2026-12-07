@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import com.dolphin.range.core.NavDebug
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 高德车机版导航数据（只读）。
@@ -34,6 +36,10 @@ data class NaviData(
     var speedLimit: Int = 0,
     var cameraSpeed: Int = 0,
     var cameraDistM: Int = 0,
+    /** 车道图标编号（高德 13012 的 drive_way_lane_Back_icon），从左到右顺序。 */
+    var laneIcons: List<Int> = emptyList(),
+    /** 与 laneIcons 一一对应的推荐车道标记。 */
+    var laneAdvised: List<Boolean> = emptyList(),
     /** 车头朝向角度 0–359（高德 CAR_DIRECTION），-1 未知。 */
     var carDirection: Int = -1,
     var lat: Double = 0.0,
@@ -47,6 +53,7 @@ object AmapNaviParser {
 
     const val KEY_TYPE_NAVI_INFO = 10001
     const val KEY_TYPE_DAY_NIGHT = 10019
+    const val KEY_TYPE_LANE = 13012
 
     fun parse(bundle: Bundle, current: NaviData?): NaviData {
         val data = current?.copy() ?: NaviData()
@@ -54,7 +61,8 @@ object AmapNaviParser {
         when (bundle.getInt("KEY_TYPE", -1)) {
             KEY_TYPE_NAVI_INFO -> parseNaviInfo(bundle, data)
             KEY_TYPE_DAY_NIGHT -> data.isNight = bundle.getInt("EXTRA_STATE", -1) == 38
-            else -> Unit // 红绿灯/车道线/TMC 本期 HUD 不用，只计数
+            KEY_TYPE_LANE -> parseLaneBundle(bundle, data)
+            else -> Unit // 红绿灯/TMC 本期 HUD 不用，只计数
         }
         return data
     }
@@ -70,6 +78,8 @@ object AmapNaviParser {
         bundle.getString("CUR_ROAD_NAME")?.takeIf { it.isNotBlank() }?.let { data.curRoad = it }
         bundle.getString("NEXT_ROAD_NAME")?.takeIf { it.isNotBlank() }?.let { data.nextRoad = it }
         bundle.getInt("CAMERA_SPEED", 0).takeIf { it > 0 }?.let { data.cameraSpeed = it }
+        bundle.getString("EXTRA_DRIVE_WAY")?.takeIf { it.isNotBlank() }
+            ?.let { parseLaneJson(it, data) }
         bundle.getInt("CAMERA_DIST", 0).takeIf { it > 0 }?.let { data.cameraDistM = it }
         bundle.getInt("CAR_DIRECTION", -1).takeIf { it in 0..359 }?.let { data.carDirection = it }
         bundle.getDouble("LAT", 0.0).takeIf { it != 0.0 }?.let { data.lat = it }
@@ -106,6 +116,56 @@ object AmapNaviParser {
         in 43..50 -> 7  // 右前方
         in 51..58 -> 3  // 掉头
         else -> 0       // 直行（含 icon==0 巡航）
+    }
+
+    private fun parseLaneBundle(bundle: Bundle, data: NaviData) {
+        val json = bundle.getString("EXTRA_DRIVE_WAY")
+        if (json.isNullOrBlank()) {
+            data.laneIcons = emptyList()
+            data.laneAdvised = emptyList()
+            return
+        }
+        parseLaneJson(json, data)
+    }
+
+    /**
+     * 解析车道线 JSON：drive_way_info[] 按 drive_way_number 排序，
+     * 每条取 drive_way_lane_Back_icon（图标编号）和 trafficLaneAdvised（推荐车道）。
+     * driving_way_enabled=false 或条数为 0 时清空。
+     */
+    private fun parseLaneJson(json: String, data: NaviData) {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return
+        if (!root.optBoolean("drive_way_enabled", false)) {
+            data.laneIcons = emptyList()
+            data.laneAdvised = emptyList()
+            return
+        }
+        val array: JSONArray = root.optJSONArray("drive_way_info") ?: return
+        if (array.length() == 0) {
+            data.laneIcons = emptyList()
+            data.laneAdvised = emptyList()
+            return
+        }
+        val rows = mutableListOf<Pair<Int, Pair<Int, Boolean>>>()
+        for (i in 0 until array.length()) {
+            val item = array.opt(i)
+            when (item) {
+                is JSONObject -> {
+                    val number = item.optInt("drive_way_number", i)
+                    val icon = item.optString("drive_way_lane_Back_icon", "")
+                        .toIntOrNull() ?: 0
+                    val advised = item.optBoolean("trafficLaneAdvised", false) ||
+                        "true".equals(item.optString("trafficLaneAdvised"), ignoreCase = true) ||
+                        "1" == item.optString("trafficLaneAdvised")
+                    rows += number to (icon to advised)
+                }
+                is Int -> rows += i to (item to false)
+                else -> rows += i to ((array.optInt(i, 0)) to false)
+            }
+        }
+        rows.sortBy { it.first }
+        data.laneIcons = rows.map { it.second.first }
+        data.laneAdvised = rows.map { it.second.second }
     }
 
     private fun parseDistanceMeters(text: String): Int {

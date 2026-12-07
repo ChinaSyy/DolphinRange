@@ -810,13 +810,31 @@ class AppCore(context: Context) {
         return when (step % 6) {
             0 -> base(icon = 0, arrow = 0, naviType = 0)
             1 -> base(icon = 59, arrow = 0, naviType = 1, seg = 800, nextRoad = "人民路")
+                .apply {
+                    laneIcons = listOf(0, 0, 0)
+                    laneAdvised = listOf(false, true, false)
+                }
             2 -> base(icon = 2, arrow = 4, naviType = 1, seg = 350, nextRoad = "环城西路", heading = 80)
+                .apply {
+                    laneIcons = listOf(0, 1, 2)
+                    laneAdvised = listOf(false, false, true)
+                }
             3 -> base(icon = 17, arrow = 1, naviType = 1, seg = 200, nextRoad = "解放大道", heading = 90)
+                .apply {
+                    laneIcons = listOf(2, 2, 0)
+                    laneAdvised = listOf(true, false, false)
+                }
             4 -> base(icon = 17, arrow = 1, naviType = 1, seg = 80, nextRoad = "解放大道", heading = 95)
+                .apply {
+                    laneIcons = listOf(2, 0)
+                    laneAdvised = listOf(true, false)
+                }
             else -> base(icon = 26, arrow = 2, naviType = 1, seg = 1200, nextRoad = "滨江路", heading = 180)
                 .apply {
                     cameraSpeed = 60
                     cameraDistM = 300
+                    laneIcons = listOf(0, 3)
+                    laneAdvised = listOf(false, true)
                 }
         }
     }

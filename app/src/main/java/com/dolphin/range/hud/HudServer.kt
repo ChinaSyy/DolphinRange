@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.abs
@@ -205,6 +206,15 @@ class HudServer(
                 if (navi.speedLimit > 0) json.put("speedLimit", navi.speedLimit)
                 if (navi.cameraDistM > 0) json.put("cameraDist", navi.cameraDistM)
                 if (navi.cameraSpeed > 0) json.put("cameraSpeed", navi.cameraSpeed)
+                if (navi.etaText.isNotBlank()) json.put("eta", navi.etaText)
+                if (navi.laneIcons.isNotEmpty()) {
+                    json.put("lanes", JSONArray(navi.laneIcons))
+                    if (navi.laneAdvised.size == navi.laneIcons.size) {
+                        val adv = JSONArray()
+                        navi.laneAdvised.forEach { adv.put(it) }
+                        json.put("laneAdv", adv)
+                    }
+                }
                 if (navi.carDirection in 0..359) json.put("heading", navi.carDirection)
                 if (navi.lat != 0.0 && navi.lng != 0.0) {
                     json.put("lat", navi.lat)
