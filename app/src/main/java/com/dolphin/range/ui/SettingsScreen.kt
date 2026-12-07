@@ -824,13 +824,21 @@ private fun tetherSettingIntents(context: Context): List<Intent> {
     // 1. 标准 Action，AOSP 上直达「热点和网络共享」。
     intents += Intent("android.settings.TETHER_SETTINGS")
 
-    // 2. 设置包里名字带 Tether 的 Activity：有的 ROM 只留了页面，没注册 Action。
+    // 2. 比亚迪自家的蓝牙管理页：车机日志里确认系统是从
+    //    com.byd.btsetting/.BluetoothManagerDialog 进的蓝牙共享。
+    listOf(
+        "com.byd.btsetting.BluetoothManagerDialog",
+        "com.byd.btsetting.BluetoothManagerActivity"
+    ).forEach { intents += Intent().setComponent(ComponentName("com.byd.btsetting", it)) }
+
+    // 3. 设置包里名字带 Tether 的 Activity：有的 ROM 只留了页面，没注册 Action。
     val settingsPackages = buildList {
         runCatching {
             pm.resolveActivity(Intent(Settings.ACTION_SETTINGS), 0)?.activityInfo?.packageName
         }.getOrNull()?.let { add(it) }
         add("com.android.settings")
         add("com.byd.settings")
+        add("com.byd.btsetting")
     }.distinct()
 
     data class Page(val pkg: String, val name: String, val rank: Int)
@@ -842,12 +850,20 @@ private fun tetherSettingIntents(context: Context): List<Intent> {
         for (activity in info.activities.orEmpty()) {
             if (!activity.exported) continue
             val lower = activity.name.lowercase(Locale.ROOT)
-            if (!lower.contains("tether")) continue
+            // 设置包只认 Tether；比亚迪蓝牙包里还可能有 Manager / Share 之类命名。
+            val relevant = if (pkg.contains("byd")) {
+                lower.contains("tether") || lower.contains("share") ||
+                    lower.contains("hotspot") || lower.contains("bluetoothmanager")
+            } else {
+                lower.contains("tether")
+            }
+            if (!relevant) continue
             val rank = when {
                 // 专门的蓝牙共享页最理想。
-                lower.contains("bluetooth") -> 0
-                !lower.contains("wifi") && !lower.contains("hotspot") -> 1
-                else -> 2
+                lower.contains("bluetooth") && lower.contains("tether") -> 0
+                lower.contains("tether") && !lower.contains("wifi") && !lower.contains("hotspot") -> 1
+                lower.contains("tether") -> 2
+                else -> 3
             }
             pages += Page(pkg, activity.name, rank)
         }
@@ -856,7 +872,7 @@ private fun tetherSettingIntents(context: Context): List<Intent> {
         .distinctBy { "${it.pkg}/${it.name}" }
         .forEach { intents += Intent().setComponent(ComponentName(it.pkg, it.name)) }
 
-    // 3. 兜底：无线设置、设置首页。
+    // 4. 兜底：无线设置、设置首页。
     intents += Intent(Settings.ACTION_WIRELESS_SETTINGS)
     intents += Intent(Settings.ACTION_SETTINGS)
     return intents
@@ -1001,7 +1017,16 @@ private fun BackupCard(
             }
             Spacer(Modifier.width(4.dp))
             TextButton(onClick = {
-                runCatching { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                val picked = runCatching {
+                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }.isSuccess
+                if (!picked) {
+                    Toast.makeText(
+                        context,
+                        "系统没有文件选择器，请改用「使用最近的自动备份」",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }) {
                 Text("从文件恢复", color = DolphinPalette.Teal, fontSize = 13.5.sp)
             }

@@ -400,7 +400,10 @@ class TetherAccessibilityService : AccessibilityService() {
     // ---- 调试记录 ----
 
     private fun isSettingsPackage(pkg: String): Boolean =
-        pkg == SETTINGS_PKG || pkg.contains("settings", ignoreCase = true)
+        pkg == SETTINGS_PKG ||
+            pkg.contains("settings", ignoreCase = true) ||
+            // 比亚迪自家的蓝牙管理页，蓝牙共享开关就在这里。
+            pkg.contains("btsetting", ignoreCase = true)
 
     /** 记下当前设置页：包名、根节点类名、可见文字（最多 12 条短文字）。 */
     private fun logPage(root: AccessibilityNodeInfo, pkg: String) {

@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +26,9 @@ import com.dolphin.range.core.UiState
 import com.dolphin.range.data.DiagnosticExporter
 import com.dolphin.range.ui.components.SurfaceCard
 import com.dolphin.range.ui.theme.DolphinPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 一键导出诊断日志：把 logcat + 当前读数 + 候选 FID 原始值打成一个 zip，
@@ -33,8 +37,39 @@ import com.dolphin.range.ui.theme.DolphinPalette
 @Composable
 fun DiagnosticCard(state: UiState) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
+
+    // 部分车机（DiLink 3.0）没装 DocumentsUI，CREATE_DOCUMENT 会直接抛
+    // ActivityNotFoundException 把 App 弄崩，所以先查一下有没有「另存为」界面。
+    val canPick = remember(context) {
+        runCatching {
+            context.packageManager.resolveActivity(
+                Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/zip"),
+                0
+            ) != null
+        }.getOrDefault(false)
+    }
+
+    fun saveDirect(name: String) {
+        status = "正在存到「下载/海豚续航日志」…"
+        failed = false
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { DiagnosticExporter.saveToDownloads(context, state, name) }
+            }
+            result.onSuccess {
+                failed = false
+                status = "已保存到「$it」，把这个 zip 发我就行"
+            }.onFailure {
+                failed = true
+                status = "导出失败：${it.message ?: it.javaClass.simpleName}"
+            }
+        }
+    }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -72,9 +107,15 @@ fun DiagnosticCard(state: UiState) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(
                 onClick = {
-                    status = "正在读取日志…"
-                    failed = false
-                    launcher.launch(DiagnosticExporter.defaultFileName())
+                    val name = DiagnosticExporter.defaultFileName()
+                    if (!canPick) {
+                        // 没有「另存为」界面就直接落盘，避免 ActivityNotFoundException。
+                        saveDirect(name)
+                    } else {
+                        status = "正在读取日志…"
+                        failed = false
+                        runCatching { launcher.launch(name) }.onFailure { saveDirect(name) }
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = DolphinPalette.Teal,

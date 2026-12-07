@@ -1,8 +1,11 @@
 package com.dolphin.range.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import com.dolphin.range.core.TetherDebug
 import com.dolphin.range.core.UiState
 import java.io.File
@@ -80,6 +83,35 @@ object DiagnosticExporter {
     fun defaultFileName(): String {
         val stamp = SimpleDateFormat("MMdd-HHmm", Locale.US).format(Date())
         return "dolphin-log-$stamp.zip"
+    }
+
+    /**
+     * 没有系统「另存为」界面的车机（部分 DiLink 没装 DocumentsUI）直接存到
+     * 「下载/海豚续航日志/」，返回给人看的位置。
+     */
+    fun saveToDownloads(context: Context, state: UiState, name: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val relative = "${Environment.DIRECTORY_DOWNLOADS}/$DIR/"
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                put(MediaStore.Downloads.RELATIVE_PATH, relative)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("无法创建下载文件")
+            resolver.openOutputStream(uri)?.use { write(context, state, it) }
+                ?: error("无法写入下载文件")
+            return "下载/$DIR/$name"
+        }
+        // Android 9 及以下用应用自己的外部目录，不需要存储权限。
+        val dir = File(
+            context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir,
+            DIR
+        ).apply { mkdirs() }
+        val target = File(dir, name)
+        target.outputStream().use { write(context, state, it) }
+        return target.absolutePath
     }
 
     /** 兜底：保存到应用私有目录，用户可在「设置 → 导出日志」里看到路径。 */
@@ -220,4 +252,7 @@ object DiagnosticExporter {
         )
         return out.toString()
     }
+
+    /** 无「另存为」界面时的落盘目录。 */
+    private const val DIR = "海豚续航日志"
 }
