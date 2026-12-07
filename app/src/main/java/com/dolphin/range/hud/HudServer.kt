@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.dolphin.range.core.TetherDebug
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,6 +73,7 @@ class HudServer(
         synchronized(this) {
             if (enabledFlag == on) return
             enabledFlag = on
+            TetherDebug.log("hud", if (on) "HUD推送开启" else "HUD推送关闭")
             if (on) {
                 signal.tryReceive()
                 acceptJob = scope.launch(Dispatchers.IO) { acceptLoop() }
@@ -118,26 +120,49 @@ class HudServer(
         manager?.adapter ?: BluetoothAdapter.getDefaultAdapter()
     }.getOrNull()
 
+    @Volatile
+    private var lastHudFailLogAtMs = 0L
+
+    /** 监听失败别每 2 秒刷一条日志：30 秒最多记一次，下次诊断能看到原因又不刷屏。 */
+    private fun logHudFail(message: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHudFailLogAtMs < 30_000L) return
+        lastHudFailLogAtMs = now
+        TetherDebug.log("hud", message)
+    }
+
     private suspend fun acceptLoop() {
         while (coroutineContext.isActive && enabledFlag) {
             // 权限后补授权也能自动恢复，不用关开开关。
             if (!hasConnectPermission()) {
+                logHudFail("缺少蓝牙连接权限（BLUETOOTH_CONNECT），等待授权中")
                 delay(RETRY_MS)
                 continue
             }
             val adapter = adapter()
             if (adapter == null) {
+                logHudFail("拿不到蓝牙适配器（设备蓝牙可能没打开）")
                 delay(RETRY_MS)
                 continue
             }
+            if (!adapter.isEnabled) {
+                logHudFail("本机蓝牙未打开，等待中")
+                delay(RETRY_MS)
+                continue
+            }
+            val serverError = runCatching {
+                adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SPP_UUID)
+            }.exceptionOrNull()
             val server = runCatching {
                 adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SPP_UUID)
             }.getOrNull()
             if (server == null) {
+                logHudFail("蓝牙服务端启动失败：${serverError?.message ?: "未知原因"}")
                 delay(RETRY_MS)
                 continue
             }
             serverSocket = server
+            TetherDebug.log("hud", "蓝牙服务端已监听，等待手机连接")
             try {
                 while (coroutineContext.isActive && enabledFlag) {
                     // accept 会一直等下一个连接：旧客户端还活着时新连接也能进来并替换它；
@@ -148,6 +173,10 @@ class HudServer(
                         clientSocket = client
                     }
                     _clientConnected.value = true
+                    TetherDebug.log(
+                        "hud",
+                        "手机已连接 ${runCatching { client.remoteDevice.address }.getOrNull() ?: "?"}"
+                    )
                 }
             } finally {
                 runCatching { server.close() }
