@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.dolphin.range.core.TetherDebug
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -37,6 +38,11 @@ class TetherAccessibilityService : AccessibilityService() {
     private var lastNavAt = 0L
     private var scrolls = 0
     private var lastScrollAt = 0L
+    /** 调试记录用：避免同一页面/同一窗口反复写日志。 */
+    private var pageSig = ""
+    private var pagesLogged = 0
+    private var windowSig = ""
+    private var windowsLogged = 0
 
     /**
      * 事件只用来「唤醒」轮询：设置页稳定后往往就没有新事件了，
@@ -50,18 +56,40 @@ class TetherAccessibilityService : AccessibilityService() {
             handler.removeCallbacks(tick)
             return
         }
+        event?.let { logWindow(it) }
         ensureTicker()
     }
 
     private val tick = object : Runnable {
         override fun run() {
             ticking = false
-            if (!TetherAuto.isRequested(applicationContext)) return
-            val root = rootInActiveWindow
-            if (root?.packageName?.toString() == SETTINGS_PKG) {
-                scan(root, SystemClock.elapsedRealtime())
+            val ctx = applicationContext
+            if (!TetherAuto.isRequested(ctx)) return
+            val now = SystemClock.elapsedRealtime()
+            // 每次新请求（含「记录 60 秒」）都从头开始记，避免沿用上一次页面的去重状态。
+            if (TetherAuto.requestStamp(ctx) != stamp) {
+                stamp = TetherAuto.requestStamp(ctx)
+                firstEventAt = now
+                lastClickAt = 0L
+                clickCount = 0
+                offSeenAt = 0L
+                navClicks = 0
+                lastNavAt = 0L
+                scrolls = 0
+                lastScrollAt = 0L
+                pageSig = ""
+                pagesLogged = 0
+                windowSig = ""
+                windowsLogged = 0
             }
-            if (TetherAuto.isRequested(applicationContext)) ensureTicker()
+            val root = rootInActiveWindow
+            val pkg = root?.packageName?.toString()
+            if (root != null && pkg != null && isSettingsPackage(pkg)) {
+                // 先记下当前页（只有请求窗口内、且是设置类应用），再决定要不要点。
+                logPage(root, pkg)
+                if (!TetherAuto.isProbeOnly(ctx)) scan(root, now)
+            }
+            if (TetherAuto.isRequested(ctx)) ensureTicker()
         }
     }
 
@@ -74,19 +102,6 @@ class TetherAccessibilityService : AccessibilityService() {
     private fun scan(root: AccessibilityNodeInfo, now: Long) {
         if (now - lastScanAt < SCAN_GAP_MS) return
         lastScanAt = now
-
-        val current = TetherAuto.requestStamp(applicationContext)
-        if (current != stamp) {
-            stamp = current
-            firstEventAt = now
-            lastClickAt = 0L
-            clickCount = 0
-            offSeenAt = 0L
-            navClicks = 0
-            lastNavAt = 0L
-            scrolls = 0
-            lastScrollAt = 0L
-        }
 
         // 页面刚出现时列表还没绑定真实状态，这时读到的 checked 可能是默认值。
         // 等一会儿再动手，避免把「本来开着」的开关点成关闭。
@@ -160,6 +175,7 @@ class TetherAccessibilityService : AccessibilityService() {
             clickClickableAncestor(toggle) ||
             clickClickableAncestor(label)
         Log.d(TAG, "performAction=$actionClicked clicked=$clicked")
+        TetherDebug.log("click", "点击蓝牙共享开关 action=$actionClicked clicked=$clicked")
         if (clicked) {
             clickCount++
             lastClickAt = now
@@ -336,6 +352,7 @@ class TetherAccessibilityService : AccessibilityService() {
                 offSeenAt = 0L
                 scrolls = 0
                 Log.d(TAG, "navigated: ${node.text}")
+                TetherDebug.log("nav", "点开入口：${node.text}")
                 return true
             }
             for (i in 0 until node.childCount) {
@@ -380,6 +397,54 @@ class TetherAccessibilityService : AccessibilityService() {
         return null
     }
 
+    // ---- 调试记录 ----
+
+    private fun isSettingsPackage(pkg: String): Boolean =
+        pkg == SETTINGS_PKG || pkg.contains("settings", ignoreCase = true)
+
+    /** 记下当前设置页：包名、根节点类名、可见文字（最多 12 条短文字）。 */
+    private fun logPage(root: AccessibilityNodeInfo, pkg: String) {
+        if (pagesLogged >= MAX_PAGE_LOGS) return
+        val texts = pageTexts(root)
+        val sig = "$pkg|${root.className}|$texts"
+        if (sig == pageSig) return
+        pageSig = sig
+        pagesLogged++
+        TetherDebug.log("page", "pkg=$pkg root=${root.className} texts=$texts")
+    }
+
+    /** 记下设置类应用的窗口切换事件，className 往往就是具体页面。 */
+    private fun logWindow(event: AccessibilityEvent) {
+        if (windowsLogged >= MAX_WINDOW_LOGS) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString().orEmpty()
+        if (pkg.isEmpty() || !isSettingsPackage(pkg)) return
+        val cls = event.className?.toString().orEmpty()
+        val sig = "$pkg|$cls"
+        if (sig == windowSig) return
+        windowSig = sig
+        windowsLogged++
+        TetherDebug.log("window", "pkg=$pkg class=$cls")
+    }
+
+    private fun pageTexts(root: AccessibilityNodeInfo): String {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        val out = LinkedHashSet<String>()
+        while (queue.isNotEmpty() && visited < MAX_NODES && out.size < 12) {
+            val node = queue.removeFirst()
+            visited++
+            val text = node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            if (text != null && text.length <= 24) out += text
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return out.joinToString(" / ")
+    }
+
     private fun boundsOf(node: AccessibilityNodeInfo): String {
         val r = Rect()
         node.getBoundsInScreen(r)
@@ -404,6 +469,9 @@ class TetherAccessibilityService : AccessibilityService() {
         const val NAV_GAP_MS = 1_500L
         const val MAX_SCROLLS = 2
         const val SCROLL_GAP_MS = 700L
+        /** 单次请求最多记多少条页面/窗口，避免日志过长。 */
+        const val MAX_PAGE_LOGS = 15
+        const val MAX_WINDOW_LOGS = 20
 
         val DIALOG_TEXTS = setOf(
             "turn on", "turn on bluetooth", "ok", "allow",

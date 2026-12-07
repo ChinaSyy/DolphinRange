@@ -63,6 +63,7 @@ import com.dolphin.range.core.AppCore
 import com.dolphin.range.core.BackupStore
 import com.dolphin.range.core.BtDeviceInfo
 import com.dolphin.range.core.SourceType
+import com.dolphin.range.core.TetherDebug
 import com.dolphin.range.core.UiState
 import com.dolphin.range.core.UpdateChecker
 import com.dolphin.range.data.BydSource
@@ -729,11 +730,43 @@ private fun NetworkCard() {
             }
         }
         Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = {
+                    TetherAuto.request(context, probeOnly = true)
+                    TetherDebug.log("probe", "开始记录 60 秒（只记录，不点击）")
+                    Toast.makeText(
+                        context,
+                        "已开始记录 60 秒：请自己到系统设置里打开一次「蓝牙共享网络」（不要再点这里的「打开」），然后回来导出诊断日志",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            ) {
+                Text("记录 60 秒", color = DolphinPalette.Muted, fontSize = 12.5.sp)
+            }
+            TextButton(onClick = { openUsageAccessSettings(context) }) {
+                Text(
+                    if (TetherDebug.hasUsageAccess(context)) "页面名记录：已授权" else "授权读取页面名",
+                    color = if (TetherDebug.hasUsageAccess(context)) DolphinPalette.Green else DolphinPalette.Muted,
+                    fontSize = 12.5.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
         Text(
             "系统只允许在设置页开关共享网络，普通 App 不能直接改。开启「共享助手」无障碍后，" +
                 "App 只会在这次请求里点一下「蓝牙共享网络」开关；车机没有直达页面时，" +
                 "会先点开「热点和网络共享」。不接管按键，也不读别的页面。" +
                 "Android 13 起侧载应用可能要先在「应用信息 → 允许受限设置」里放行。",
+            color = DolphinPalette.Muted,
+            fontSize = 11.sp,
+            lineHeight = 14.sp
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "排查用：点「记录 60 秒」后，自己到系统设置里手动打开一次蓝牙共享（不要再点这里的「打开」），" +
+                "日志会记下系统设置的包名、页面和可见文字；授权「使用情况访问」后还能记到页面类名。" +
+                "60 秒后自动停止，内容随诊断日志一起导出。",
             color = DolphinPalette.Muted,
             fontSize = 11.sp,
             lineHeight = 14.sp
@@ -749,11 +782,39 @@ private fun NetworkCard() {
  * 现在顺序是：标准 Action → 设置包里名字带 Tether 的页面直连 → 无线设置 → 设置首页。
  */
 private fun openTetherSettings(context: Context): Boolean {
-    for (intent in tetherSettingIntents(context)) {
+    val candidates = tetherSettingIntents(context)
+    TetherDebug.log("open", "候选入口 ${candidates.size} 个")
+    for (intent in candidates) {
         val launch = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { context.startActivity(launch) }.isSuccess) return true
+        val ok = runCatching { context.startActivity(launch) }.isSuccess
+        TetherDebug.log("open", "${describeIntent(context, intent)} -> ${if (ok) "成功" else "失败"}")
+        if (ok) return true
     }
+    TetherDebug.log("open", "全部入口都打不开")
     return false
+}
+
+/** 把候选入口写成「action=… resolve=包/类」或「component=包/类」，方便日志里对照。 */
+private fun describeIntent(context: Context, intent: Intent): String {
+    intent.component?.let { return "component=${it.packageName}/${it.className}" }
+    val action = intent.action ?: "(无 action)"
+    val resolved = runCatching {
+        context.packageManager.resolveActivity(intent, 0)?.activityInfo
+    }.getOrNull()
+    val target = resolved?.let { "${it.packageName}/${it.name}" } ?: "(无)"
+    return "action=$action resolve=$target"
+}
+
+/** 打开「使用情况访问」授权页；授权后诊断日志才能读到系统设置的页面类名。 */
+private fun openUsageAccessSettings(context: Context) {
+    val candidates = listOf(
+        Settings.ACTION_USAGE_ACCESS_SETTINGS,
+        Settings.ACTION_SETTINGS
+    )
+    for (action in candidates) {
+        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(intent) }.isSuccess) return
+    }
 }
 
 private fun tetherSettingIntents(context: Context): List<Intent> {

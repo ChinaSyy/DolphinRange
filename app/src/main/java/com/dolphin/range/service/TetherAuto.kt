@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
+import com.dolphin.range.core.TetherDebug
 
 /**
  * 「蓝牙共享网络」自动打开的请求状态。
@@ -25,19 +26,35 @@ object TetherAuto {
 
     private const val PREF = "tether_auto"
     private const val KEY_REQUEST_AT = "request_at"
+    private const val KEY_PROBE_ONLY = "probe_only"
     private const val KEY_RESULT = "result"
     private const val KEY_RESULT_OK = "result_ok"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
-    fun request(context: Context) {
+    /**
+     * 开始一次请求。
+     *
+     * [probeOnly] 为 true 时只记录看到的前台设置页，不点任何东西，
+     * 用来让用户在车机上手动打开一次蓝牙共享，事后从诊断日志里看究竟是哪个页面。
+     */
+    fun request(context: Context, probeOnly: Boolean = false) {
         prefs(context).edit()
             .putLong(KEY_REQUEST_AT, SystemClock.elapsedRealtime())
+            .putBoolean(KEY_PROBE_ONLY, probeOnly)
             .remove(KEY_RESULT)
             .remove(KEY_RESULT_OK)
             .apply()
+        TetherDebug.log(
+            "request",
+            if (probeOnly) "开始记录 60 秒（只记录，不点击）" else "开始自动打开蓝牙共享"
+        )
     }
+
+    /** 本次请求是不是「只记录不点击」。 */
+    fun isProbeOnly(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PROBE_ONLY, false)
 
     fun cancel(context: Context) {
         prefs(context).edit().remove(KEY_REQUEST_AT).apply()
@@ -65,9 +82,11 @@ object TetherAuto {
     fun finish(context: Context, message: String, ok: Boolean) {
         prefs(context).edit()
             .remove(KEY_REQUEST_AT)
+            .remove(KEY_PROBE_ONLY)
             .putString(KEY_RESULT, message)
             .putBoolean(KEY_RESULT_OK, ok)
             .apply()
+        TetherDebug.log("result", "$message（ok=$ok）")
     }
 
     /** 回到 App 时取一次结果；没有就返回 null。 */

@@ -3,6 +3,7 @@ package com.dolphin.range.data
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.dolphin.range.core.TetherDebug
 import com.dolphin.range.core.UiState
 import java.io.File
 import java.text.SimpleDateFormat
@@ -199,6 +200,12 @@ object DiagnosticExporter {
                 pages.forEach { out.appendLine("  $settingsPkg/$it") }
             }
         }
+        out.appendLine()
+        out.appendLine("---- 最近打开过的系统设置页（需「使用情况访问」）----")
+        out.appendLine(TetherDebug.recentPages(context))
+        out.appendLine()
+        out.appendLine("---- 共享调试记录 ----")
+        out.appendLine(TetherDebug.snapshot(context))
         out.appendLine()
         out.appendLine("---- dumpsys tethering ----")
         out.appendLine(execCap("dumpsys tethering").ifBlank { "（被拒绝或没有输出）" })
