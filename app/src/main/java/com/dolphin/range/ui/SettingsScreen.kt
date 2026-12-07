@@ -1,6 +1,7 @@
 package com.dolphin.range.ui
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -714,7 +715,14 @@ private fun NetworkCard() {
             TextButton(
                 onClick = {
                     if (autoEnabled) TetherAuto.request(context)
-                    openTetherSettings(context)
+                    if (!openTetherSettings(context)) {
+                        TetherAuto.cancel(context)
+                        Toast.makeText(
+                            context,
+                            "打不开共享设置页，请手动到系统设置里打开「蓝牙共享网络」",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             ) {
                 Text("打开", color = DolphinPalette.Teal, fontSize = 13.5.sp)
@@ -723,7 +731,8 @@ private fun NetworkCard() {
         Spacer(Modifier.height(4.dp))
         Text(
             "系统只允许在设置页开关共享网络，普通 App 不能直接改。开启「共享助手」无障碍后，" +
-                "App 只会在这一页自动点一下开关：不接管按键，也不读别的页面。" +
+                "App 只会在这次请求里点一下「蓝牙共享网络」开关；车机没有直达页面时，" +
+                "会先点开「热点和网络共享」。不接管按键，也不读别的页面。" +
                 "Android 13 起侧载应用可能要先在「应用信息 → 允许受限设置」里放行。",
             color = DolphinPalette.Muted,
             fontSize = 11.sp,
@@ -732,17 +741,64 @@ private fun NetworkCard() {
     }
 }
 
-/** 依次尝试「网络共享」→「无线和网络」→「设置」，哪个能开就开哪个。 */
-private fun openTetherSettings(context: Context) {
-    val candidates = listOf(
-        "android.settings.TETHER_SETTINGS",
-        Settings.ACTION_WIRELESS_SETTINGS,
-        Settings.ACTION_SETTINGS
-    )
-    for (action in candidates) {
-        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { context.startActivity(intent) }.isSuccess) return
+/**
+ * 打开「网络共享」设置页。
+ *
+ * 不能只靠 Action：部分车机（DiLink 3.0）没有注册 `android.settings.TETHER_SETTINGS`，
+ * 以前会退到「无线设置」，而车机的「无线设置」就是 Wi-Fi 页面，共享开关根本不在那。
+ * 现在顺序是：标准 Action → 设置包里名字带 Tether 的页面直连 → 无线设置 → 设置首页。
+ */
+private fun openTetherSettings(context: Context): Boolean {
+    for (intent in tetherSettingIntents(context)) {
+        val launch = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(launch) }.isSuccess) return true
     }
+    return false
+}
+
+private fun tetherSettingIntents(context: Context): List<Intent> {
+    val pm = context.packageManager
+    val intents = mutableListOf<Intent>()
+
+    // 1. 标准 Action，AOSP 上直达「热点和网络共享」。
+    intents += Intent("android.settings.TETHER_SETTINGS")
+
+    // 2. 设置包里名字带 Tether 的 Activity：有的 ROM 只留了页面，没注册 Action。
+    val settingsPackages = buildList {
+        runCatching {
+            pm.resolveActivity(Intent(Settings.ACTION_SETTINGS), 0)?.activityInfo?.packageName
+        }.getOrNull()?.let { add(it) }
+        add("com.android.settings")
+        add("com.byd.settings")
+    }.distinct()
+
+    data class Page(val pkg: String, val name: String, val rank: Int)
+
+    val pages = mutableListOf<Page>()
+    for (pkg in settingsPackages) {
+        val info = runCatching { pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES) }.getOrNull()
+            ?: continue
+        for (activity in info.activities.orEmpty()) {
+            if (!activity.exported) continue
+            val lower = activity.name.lowercase(Locale.ROOT)
+            if (!lower.contains("tether")) continue
+            val rank = when {
+                // 专门的蓝牙共享页最理想。
+                lower.contains("bluetooth") -> 0
+                !lower.contains("wifi") && !lower.contains("hotspot") -> 1
+                else -> 2
+            }
+            pages += Page(pkg, activity.name, rank)
+        }
+    }
+    pages.sortedBy { it.rank }
+        .distinctBy { "${it.pkg}/${it.name}" }
+        .forEach { intents += Intent().setComponent(ComponentName(it.pkg, it.name)) }
+
+    // 3. 兜底：无线设置、设置首页。
+    intents += Intent(Settings.ACTION_WIRELESS_SETTINGS)
+    intents += Intent(Settings.ACTION_SETTINGS)
+    return intents
 }
 
 @Composable

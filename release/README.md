@@ -21,6 +21,8 @@ App 里写死的是清单地址列表（`UpdateChecker.MANIFEST_URLS`），按�
 
 ## 每次发版的步骤
 
+0. **先在对话里征得用户同意**，再执行第 5 步之后的推送和 Release 上传；
+   编译器、APK、本地清单可以先准备好，不要自动 push。
 1. 改 `app/build.gradle.kts` 的 `versionCode`（必须递增）和 `versionName`。
 2. 编译：`.\gradlew.bat assembleDebug`。
 3. 把 `app/build/outputs/apk/debug/app-debug.apk` 复制成

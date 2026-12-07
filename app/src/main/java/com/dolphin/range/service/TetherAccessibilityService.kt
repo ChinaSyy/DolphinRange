@@ -32,6 +32,11 @@ class TetherAccessibilityService : AccessibilityService() {
     private var lastClickAt = 0L
     private var clickCount = 0
     private var offSeenAt = 0L
+    /** 从 Wi-Fi/网络页点进「热点和网络共享」的次数与时间。 */
+    private var navClicks = 0
+    private var lastNavAt = 0L
+    private var scrolls = 0
+    private var lastScrollAt = 0L
 
     /**
      * 事件只用来「唤醒」轮询：设置页稳定后往往就没有新事件了，
@@ -77,16 +82,26 @@ class TetherAccessibilityService : AccessibilityService() {
             lastClickAt = 0L
             clickCount = 0
             offSeenAt = 0L
+            navClicks = 0
+            lastNavAt = 0L
+            scrolls = 0
+            lastScrollAt = 0L
         }
 
         // 页面刚出现时列表还没绑定真实状态，这时读到的 checked 可能是默认值。
         // 等一会儿再动手，避免把「本来开着」的开关点成关闭。
         if (now - firstEventAt < SETTLE_MS) return
 
+        // 刚点过「热点和网络共享」入口，等新页面绑定完再继续。
+        if (lastNavAt > 0L && now - lastNavAt < SETTLE_MS) return
+
         val label = findTetherLabel(root)
         if (label == null) {
             // 蓝牙没开时系统会弹「打开蓝牙？」确认框，顺手点掉。
             if (clickDialogButton(root)) return
+            // 车机没有直达的共享页时，落点常常是 Wi-Fi/网络页，先点进「热点和网络共享」。
+            if (clickTetherEntry(root, now)) return
+            if (scrollForTether(root, now)) return
             if (TetherAuto.elapsedMs(applicationContext) > NOT_FOUND_MS) {
                 TetherAuto.finish(applicationContext, "没找到「蓝牙共享网络」开关，请手动打开", false)
             }
@@ -158,7 +173,6 @@ class TetherAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         Log.d(TAG, "service connected")
     }
-
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         ticking = false
@@ -298,6 +312,74 @@ class TetherAccessibilityService : AccessibilityService() {
         return false
     }
 
+    /**
+     * 点开「热点和网络共享」（Wi-Fi 页里的入口）。
+     *
+     * 只认含「共享 / tethering」又不是蓝牙那一行的节点，开关本身（isCheckable）不点，
+     * 所以不会把 Wi-Fi 热点拨起来。最多点 [MAX_NAV_CLICKS] 次。
+     */
+    private fun clickTetherEntry(root: AccessibilityNodeInfo, now: Long): Boolean {
+        if (navClicks >= MAX_NAV_CLICKS) return false
+        if (lastNavAt > 0L && now - lastNavAt < NAV_GAP_MS) return false
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_NODES) {
+            val node = queue.removeFirst()
+            visited++
+            if (node.isCheckable) continue
+            val text = (node.text?.toString().orEmpty() + " " +
+                node.contentDescription?.toString().orEmpty()).lowercase(Locale.ROOT)
+            if (text.isNotBlank() && isTetherEntryText(text) && clickClickableAncestor(node)) {
+                navClicks++
+                lastNavAt = now
+                offSeenAt = 0L
+                scrolls = 0
+                Log.d(TAG, "navigated: ${node.text}")
+                return true
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return false
+    }
+
+    private fun isTetherEntryText(text: String): Boolean {
+        if (!text.contains("共享") && !text.contains("tether")) return false
+        // 「蓝牙共享网络」本身不算入口，交给开关逻辑处理。
+        if (text.contains("蓝牙") || text.contains("bluetooth")) return false
+        return true
+    }
+
+    /** 入口在屏幕外时向下翻两下再找。 */
+    private fun scrollForTether(root: AccessibilityNodeInfo, now: Long): Boolean {
+        if (scrolls >= MAX_SCROLLS) return false
+        if (lastScrollAt > 0L && now - lastScrollAt < SCROLL_GAP_MS) return false
+        val scrollable = findScrollable(root) ?: return false
+        val ok = scrollable.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+        if (ok) {
+            scrolls++
+            lastScrollAt = now
+        }
+        return ok
+    }
+
+    private fun findScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_NODES) {
+            val node = queue.removeFirst()
+            visited++
+            if (node.isScrollable) return node
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return null
+    }
+
     private fun boundsOf(node: AccessibilityNodeInfo): String {
         val r = Rect()
         node.getBoundsInScreen(r)
@@ -314,9 +396,14 @@ class TetherAccessibilityService : AccessibilityService() {
         /** 连续读到「关」这么久才点。 */
         const val CONFIRM_MS = 600L
         const val VERIFY_MS = 4_000L
-        const val NOT_FOUND_MS = 12_000L
+        const val NOT_FOUND_MS = 20_000L
         const val MAX_CLICKS = 2
         const val MAX_NODES = 500
+        /** 从网络页点进「热点和网络共享」的最多次数与间隔。 */
+        const val MAX_NAV_CLICKS = 2
+        const val NAV_GAP_MS = 1_500L
+        const val MAX_SCROLLS = 2
+        const val SCROLL_GAP_MS = 700L
 
         val DIALOG_TEXTS = setOf(
             "turn on", "turn on bluetooth", "ok", "allow",

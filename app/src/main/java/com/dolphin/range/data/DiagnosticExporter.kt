@@ -1,6 +1,7 @@
 package com.dolphin.range.data
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import com.dolphin.range.core.UiState
 import java.io.File
@@ -139,6 +140,28 @@ object DiagnosticExporter {
             android.provider.Settings.Global.getString(context.contentResolver, key)
         }.getOrNull() ?: "(读不到)"
 
+        /** 某个 Action 最终由哪个 Activity 承接；车机缺页面时这里会显示「(无)」。 */
+        fun resolveAction(action: String): String = runCatching {
+            context.packageManager.resolveActivity(Intent(action), 0)
+                ?.activityInfo?.let { "${it.packageName}/${it.name}" }
+        }.getOrNull() ?: "(无)"
+
+        /** 系统设置的包名（车机可能不是 com.android.settings）。 */
+        fun settingsPackageName(): String? = runCatching {
+            context.packageManager
+                .resolveActivity(Intent(android.provider.Settings.ACTION_SETTINGS), 0)
+                ?.activityInfo?.packageName
+        }.getOrNull()
+
+        /** 设置包里名字带 Tether 的页面，用来判断车机有没有直达的共享页。 */
+        fun tetherPages(pkg: String): List<String> = runCatching {
+            context.packageManager
+                .getPackageInfo(pkg, android.content.pm.PackageManager.GET_ACTIVITIES)
+                .activities.orEmpty()
+                .map { it.name }
+                .filter { it.contains("tether", ignoreCase = true) }
+        }.getOrNull().orEmpty()
+
         val out = StringBuilder()
         out.appendLine("Android：${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
         out.appendLine("产品：${Build.PRODUCT} · 指纹：${Build.FINGERPRINT}")
@@ -158,6 +181,23 @@ object DiagnosticExporter {
                 context.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
             }.getOrDefault(false)
             out.appendLine("$perm = $granted")
+        }
+        out.appendLine()
+        out.appendLine("---- 网络共享设置入口 ----")
+        out.appendLine("TETHER_SETTINGS=${resolveAction("android.settings.TETHER_SETTINGS")}")
+        out.appendLine(
+            "WIRELESS_SETTINGS=${resolveAction(android.provider.Settings.ACTION_WIRELESS_SETTINGS)}"
+        )
+        val settingsPkg = settingsPackageName()
+        out.appendLine("设置包=${settingsPkg ?: "(解析不到)"}")
+        if (settingsPkg != null) {
+            val pages = tetherPages(settingsPkg)
+            if (pages.isEmpty()) {
+                out.appendLine("含 Tether 的页面：（没有）")
+            } else {
+                out.appendLine("含 Tether 的页面：")
+                pages.forEach { out.appendLine("  $settingsPkg/$it") }
+            }
         }
         out.appendLine()
         out.appendLine("---- dumpsys tethering ----")

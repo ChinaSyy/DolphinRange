@@ -12,8 +12,8 @@ android {
         applicationId = "com.dolphin.range"
         minSdk = 24
         targetSdk = 36
-        versionCode = 36
-        versionName = "1.5.3"
+        versionCode = 37
+        versionName = "1.5.4"
     }
 
     buildTypes {
