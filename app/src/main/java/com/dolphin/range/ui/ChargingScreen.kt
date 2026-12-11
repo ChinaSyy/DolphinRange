@@ -206,8 +206,8 @@ private fun LazyListScope.statsItem(
 private fun LazyListScope.tipsItem() {
     item {
         Text(
-            text = "电量按「可用容量 × SOC 增量」估算；车机提供充电功率时，同时记录功率曲线和功率积分。" +
-                "充电时长按车机的充电状态收尾，读不到车机状态时最多多算 20 分钟。",
+            text = "只有车机明确在充电（BMS 状态为充电中，或静止时确认真实充电功率）才开记录；" +
+                "行驶中一律不算充电，最多 3 分钟自动收尾正在进行的记录。",
             color = DolphinPalette.Muted,
             fontSize = 11.5.sp,
             lineHeight = 16.sp,
@@ -510,7 +510,7 @@ private fun IdleChargeCard(state: UiState) {
                         gunConnected == false ->
                             "充电枪未连接。插枪开始充电后会自动记录本次充电。"
                         else ->
-                            "插枪开始充电后，App 会根据车机功率或 SOC 上升自动记录。"
+                            "插枪开始充电后，App 会在车机报告充电时自动记录（行驶中一律不算充电）。"
                     },
                     color = DolphinPalette.Muted,
                     fontSize = 11.5.sp,

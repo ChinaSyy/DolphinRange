@@ -229,7 +229,10 @@ class BydSource(context: Context) : VehicleSource {
         // （492=-1、0x32300018=65535、仪表外接=104858），唯一非空的 U×I 约
         // 345V×1A≈0.4kW 并非充电功率，不能拿来判充电，否则会误建充电记录。
         val discharging = batteryState == 3 || batteryState == 11
-        val chargePower = if (discharging) {
+        // 行驶中充电设备也会给出静态残值（实测行驶中 342V×3.0A≈1.0 kW），
+        // 而插枪充电时车不可能在跑，所以车速 >2 km/h 一律不认这几项充电功率。
+        val moving = speedKmh != null && speedKmh > 2f
+        val chargePower = if (discharging || moving) {
             null
         } else {
             typedPower ?: computedPower ?: externalPower ?: fidPower
@@ -243,6 +246,7 @@ class BydSource(context: Context) : VehicleSource {
             appendLine("U×I = ${computedPower ?: "null"} kW")
             appendLine("仪表外接功率原始 = ${deviceValues(instrument, DEV_INSTRUMENT, FID_INSTRUMENT_EXT_POWER)} → $externalPower")
             appendLine("BMS 状态 = ${batteryState ?: "null"}，枪状态 = ${rawInt(charging, DEV_CHARGING, FID_GUN_CONNECT_STATE)}，放电判定 = $discharging")
+            appendLine("车速 = ${speedKmh ?: "null"} km/h（行驶中不认充电功率：$moving）")
             appendLine("最终采用 = ${chargePower ?: "null"} kW（typed=$typedPower, fid=$fidPower${if (discharging) ", 放电中故意不采用 U×I=$computedPower" else ""}）")
         })
         val restHour = rawInt(charging, DEV_CHARGING, FID_FULL_REST_HOUR)

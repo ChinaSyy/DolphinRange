@@ -360,11 +360,17 @@ class AppCore(context: Context) {
 
         // 车机 BMS 的「充电中」最可靠；其次是真实充电功率；都没有时退回 SOC 上升判断。
         // 放电中（状态 3 / 11）一票否决：即便个别功率残值非空，也不许开充电记录。
+        // 状态 15（未充电）/ 4（充电终止）也是车机明确表态：静止时不再靠功率残值猜充电。
         val carDischarging = reading.chargeBatteryState == 3 || reading.chargeBatteryState == 11
         val carCharging = reading.chargeBatteryState == 1
+        val carIdle = reading.chargeBatteryState == 15 || reading.chargeBatteryState == 4
+        // 在跑的车不可能在插枪充电：行驶中（或车机明确未充电时）功率残值不能算数；
+        // 实测行驶中充电设备仍给出 342V×3.0A≈1.0 kW 的静态值，曾因此误报「正在充电」。
+        val chargingPowerCredible = !carIdle && speed < 3f
         val realCharging = !carDischarging &&
-            ((reading.chargePowerKw ?: 0f) > 0.2f || carCharging)
+            (carCharging || (chargingPowerCredible && (reading.chargePowerKw ?: 0f) > 0.2f))
         val socRiseCharging = !carDischarging &&
+            !carIdle &&
             lastSoc >= 0f && soc > lastSoc + 0.35f && speed < 2f
         val chargingNow = cfgNow.sourceType.providesRealVehicleData() &&
             speed < 2f && (realCharging || socRiseCharging)
@@ -400,6 +406,18 @@ class AppCore(context: Context) {
         val chargingActive = realCharging || now < chargingUntil || activeCharge != null
         checkAlerts(cfgNow, snap, chargingActive)
 
+        if (activeCharge != null) {
+            // 行驶中残留的「进行中」记录：车速超过 5 km/h 持续 1 分钟就收尾，
+            // 否则会一直显示「正在充电」并把这一趟误算成充电。
+            if (speed > 5f) {
+                if (notChargingSinceMs == 0L) notChargingSinceMs = now
+                if (now - notChargingSinceMs >= 60_000L) {
+                    finishCharge(now, soc, activeCharge!!, endMs = lastChargeActivityMs)
+                }
+            } else {
+                notChargingSinceMs = 0L
+            }
+        }
         if (now > chargingUntil && activeCharge == null) {
             tracker.maybeAutoCommit(now, cfgNow, cfgNow.sourceType, soc)?.let { saveTrip(it) }
         }
@@ -482,20 +500,21 @@ class AppCore(context: Context) {
             lastChargeActivityMs = now
             return
         }
-        // 车机明确说不在充电（结束 / 就绪 / 放电）时，连续 3 分钟就收尾，
+        // 车机明确说不在充电（结束 / 就绪 / 未充电 / 放电）时，连续 3 分钟就收尾，
         // 不用再等满 20 分钟的兜底超时。
         val carSaysNotCharging = reading.chargeBatteryState != null &&
             reading.chargeBatteryState != 1
         if (carSaysNotCharging) {
             if (notChargingSinceMs == 0L) notChargingSinceMs = now
-        } else {
+        } else if (speed <= 5f) {
+            // 行驶计时（见 tick）不能被这里每 250ms 清零，否则收尾永远等不到。
             notChargingSinceMs = 0L
         }
         val endedByCar = notChargingSinceMs > 0L &&
             now - notChargingSinceMs >= 3 * 60_000L
         val unplugged = reading.chargeGunConnected == false
         val idleMs = now - lastChargeActivityMs
-        if (speed > 3f || idleMs > 20 * 60_000L || endedByCar ||
+        if (speed > 5f || idleMs > 20 * 60_000L || endedByCar ||
             (unplugged && idleMs > 3 * 60_000L)
         ) {
             // 结束时间取最后一次真正在充电的时刻，避免把检测宽限期算进充电时长。
@@ -655,7 +674,6 @@ class AppCore(context: Context) {
             ambientC = snap.ambientC,
             batteryC = snap.batteryC,
             hvacOn = reading.hvacOn,
-            chargePowerKw = reading.chargePowerKw,
             dischargePowerKw = reading.dischargePowerKw,
             chargeRemainMin = reading.chargeRemainMin,
             chargeGunConnected = reading.chargeGunConnected,
@@ -663,6 +681,8 @@ class AppCore(context: Context) {
             chargeVoltageV = reading.chargeVoltageV,
             chargeCurrentA = reading.chargeCurrentA,
             chargeBatteryState = reading.chargeBatteryState,
+            // 行驶中充电设备残留的功率值不展示，免得充电页看起来像在充电。
+            chargePowerKw = reading.chargePowerKw?.takeIf { snap.speedKmh < 3f },
             tirePressureKpa = reading.tirePressureKpa,
             activeCharge = activeCharge,
             charges = chargesCache,
@@ -676,8 +696,10 @@ class AppCore(context: Context) {
             tripDurationMs = tracker.durationMs(now),
             tripAvgSpeed = tracker.avgSpeed(),
             charging = !(reading.chargeBatteryState == 3 || reading.chargeBatteryState == 11) &&
-                ((reading.chargePowerKw ?: 0f) > 0.2f ||
-                    reading.chargeBatteryState == 1 ||
+                ((reading.chargeBatteryState == 1 && snap.speedKmh < 2f) ||
+                    (snap.speedKmh < 3f &&
+                        (reading.chargeBatteryState == null || reading.chargeBatteryState == 1) &&
+                        (reading.chargePowerKw ?: 0f) > 0.2f) ||
                     now < chargingUntil || activeCharge != null),
             learnedBaseWhKm = engine.learnedBase(),
             learnedKm = engine.learnedKm(),
