@@ -1,8 +1,8 @@
 {
-  "versionCode": 41,
-  "versionName": "1.6.0",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.6.0/DolphinRange-v1.6.0.apk",
-  "sha256": "57e35f4b8632fa1bfc18e18c1ea4e76e0b9e6f5b996500d21182ae2985595e39",
+  "versionCode": 42,
+  "versionName": "1.6.1",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.6.1/DolphinRange-v1.6.1.apk",
+  "sha256": "8756e8438cc55b1f0003f0e7a39003163de1558ac6e0ef9cf122741e5e262dc3",
   "sizeBytes": 11604137,
-  "notes": "1. 移除手机 HUD 相关全部功能：蓝牙车速/导航推送、设置里的「手机 HUD」卡片、高德导航广播监听与探测、演示模式导航轮播、BYD 直读 50ms 车速快速读取\n2. 车机端回到专注本机续航、充电和行程；原有数据源、充电记录与曲线、行程、浮窗、蓝牙共享网络、备份、在线更新、诊断全部保留\n3. 诊断日志不再包含高德导航段落；旧 HUD 开关会被忽略，覆盖安装即可，无需卸载"
+  "notes": "1. 修复行驶中被误判「正在充电」：车机充电设备行驶中仍有残留值（342V × 3.0A ≈ 1.0 kW），不再被当成充电功率\n2. 车速 >2 km/h 一律不认充电功率，只认车机 BMS 明确报「充电中」；车机报未充电/终止时也不再靠功率猜\n3. 行驶中残留的进行中充电记录，车速持续 >5 km/h 满 1 分钟自动收尾，不把行驶时间算进充电时长\n4. 充电页说明同步更新；其余同 1.6.0（已移除 HUD 相关功能）"
 }
