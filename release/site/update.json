@@ -1,8 +1,8 @@
 {
-  "versionCode": 42,
-  "versionName": "1.6.1",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.6.1/DolphinRange-v1.6.1.apk",
-  "sha256": "8756e8438cc55b1f0003f0e7a39003163de1558ac6e0ef9cf122741e5e262dc3",
-  "sizeBytes": 11604137,
-  "notes": "1. 修复行驶中被误判「正在充电」：车机充电设备行驶中仍有残留值（342V × 3.0A ≈ 1.0 kW），不再被当成充电功率\n2. 车速 >2 km/h 一律不认充电功率，只认车机 BMS 明确报「充电中」；车机报未充电/终止时也不再靠功率猜\n3. 行驶中残留的进行中充电记录，车速持续 >5 km/h 满 1 分钟自动收尾，不把行驶时间算进充电时长\n4. 充电页说明同步更新；其余同 1.6.0（已移除 HUD 相关功能）"
+  "versionCode": 43,
+  "versionName": "1.6.2",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.6.2/DolphinRange-v1.6.2.apk",
+  "sha256": "9003ed4463d64d8b9cf47656597bbcbe1d93564639ecea86f9cf6dfed43ff4cd",
+  "sizeBytes": 11928900,
+  "notes": "1. 车机报未充电或充电枪未插时，不再把 345V×0.8A 的待机残值当成充电功率（0.3 kW 误报）\n2. 靠功率判充电要求 >0.5 kW 且连续成立 45 秒\n3. 充电页不再因为存在进行中记录就显示正在充电，改为充电已停止\n4. 残留记录收尾加快：未插枪 1 分钟、车机说停充 90 秒、SOC 反而下降时立即收尾\n5. 诊断日志新增版本号、充电判定和进行中记录摘要\n6. 其余同 1.6.1"
 }

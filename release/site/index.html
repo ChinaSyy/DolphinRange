@@ -81,24 +81,25 @@
 
   <section class="card">
     <div class="row">
-      <span class="pill">v1.6.1</span>
+      <span class="pill">v1.6.2</span>
       <span class="meta"><span class="dot">●</span> 最新版本</span>
     </div>
-    <a class="btn" href="../../releases/latest">下载 APK · 11.1 MB</a>
+    <a class="btn" href="../../releases/latest">下载 APK · 11.4 MB</a>
     <p class="meta">
       安装前请在系统设置里允许「安装未知应用」。<br>
       App 内：设置 → 关于 → 版本更新 → 检查更新。
     </p>
-    <code>SHA-256<br>8756e8438cc55b1f0003f0e7a39003163de1558ac6e0ef9cf122741e5e262dc3</code>
+    <code>SHA-256<br>9003ed4463d64d8b9cf47656597bbcbe1d93564639ecea86f9cf6dfed43ff4cd</code>
   </section>
 
   <section class="card">
     <h2>这个版本改了什么</h2>
     <ul>
-      <li>修复行驶中被误判「正在充电」：车机充电设备行驶中仍有残留值（342V × 3.0A ≈ 1.0 kW），不再被当成充电功率</li>
-      <li>车速 &gt;2 km/h 一律不认充电功率，只认车机 BMS 明确报「充电中」；车机报未充电/终止时也不再靠功率猜</li>
-      <li>行驶中残留的进行中充电记录，车速持续 &gt;5 km/h 满 1 分钟自动收尾，不把行驶时间算进充电时长</li>
-      <li>充电页说明同步更新；其余同 1.6.0（已移除 HUD 相关功能）</li>
+      <li>车机报未充电 / 充电枪未插时，不再把 345V×0.8A 的待机残值当成充电功率，充电页不再显示「正在充电 0.3 kW」</li>
+      <li>靠功率判充电要求 &gt;0.5 kW 且连续成立 45 秒，避免电压电流抖一下就开始记录</li>
+      <li>存在残留的进行中记录时显示「充电已停止」，不再强行显示正在充电</li>
+      <li>残留记录收尾加快：未插枪 1 分钟、车机说停充 90 秒、记录期间 SOC 反而下降时立即收尾</li>
+      <li>诊断日志新增版本号、充电判定和进行中记录摘要；其余同 1.6.1</li>
     </ul>
   </section>
 
