@@ -206,8 +206,8 @@ private fun LazyListScope.statsItem(
 private fun LazyListScope.tipsItem() {
     item {
         Text(
-            text = "只有车机明确在充电（BMS 状态为充电中，或静止时确认真实充电功率）才开记录；" +
-                "行驶中一律不算充电，最多 3 分钟自动收尾正在进行的记录。",
+            text = "只有车机明确在充电（BMS 状态为充电中，或插枪后功率持续成立）才开记录；" +
+                "行驶中、未插枪、车机报未充电时一律不算，残留记录约 1 分钟自动收尾。",
             color = DolphinPalette.Muted,
             fontSize = 11.5.sp,
             lineHeight = 16.sp,
@@ -270,12 +270,13 @@ private fun LiveChargeCard(state: UiState, core: AppCore) {
     SurfaceCard(borderColor = DolphinPalette.Green.copy(alpha = 0.4f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = when (state.chargeBatteryState) {
-                    2 -> "已充满"
-                    13 -> "充电暂停"
+                text = when {
+                    !state.charging -> "充电已停止"
+                    state.chargeBatteryState == 2 -> "已充满"
+                    state.chargeBatteryState == 13 -> "充电暂停"
                     else -> "正在充电"
                 },
-                color = DolphinPalette.Green,
+                color = if (state.charging) DolphinPalette.Green else DolphinPalette.Muted,
                 fontSize = 15.5.sp,
                 fontWeight = FontWeight.SemiBold
             )

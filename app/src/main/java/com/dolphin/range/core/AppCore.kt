@@ -60,6 +60,8 @@ class AppCore(context: Context) {
     private var lastChargeSampleMs = 0L
     /** 车机明确说「不在充电」的起始时刻，连续一段时间才真正结束，避免状态抖动。 */
     private var notChargingSinceMs = 0L
+    /** 静止时靠充电功率判充电的起始时刻：功率要连续成立一段时间，才开记录。 */
+    private var powerChargingSinceMs = 0L
     /** 自动备份节流：最近一次写入时间和内容，避免重复写同一份数据。 */
     private var lastAutoBackupMs = 0L
     private var lastAutoBackupJson: String? = null
@@ -75,6 +77,8 @@ class AppCore(context: Context) {
         BootReceiver.setEnabled(appContext, cfg.autoStartEnabled)
         OverlaySettingsStore.mirror(appContext, cfg.overlayEnabled, cfg.overlayOpacity, cfg.overlayForeground)
         expireStaleCharge()
+        // 恢复出来的「进行中」记录用它的最后活动时间接着算，别当成刚刚在充电。
+        activeCharge?.let { lastChargeActivityMs = it.endMs }
         recomputeSinceCharge()
         // 更新安装成功后，把下载/另存的 APK 删掉，避免白占十几 MB。
         scope.launch(Dispatchers.IO) { runCatching { UpdateChecker.cleanupAfterUpdate(appContext) } }
@@ -364,13 +368,22 @@ class AppCore(context: Context) {
         val carDischarging = reading.chargeBatteryState == 3 || reading.chargeBatteryState == 11
         val carCharging = reading.chargeBatteryState == 1
         val carIdle = reading.chargeBatteryState == 15 || reading.chargeBatteryState == 4
-        // 在跑的车不可能在插枪充电：行驶中（或车机明确未充电时）功率残值不能算数；
-        // 实测行驶中充电设备仍给出 342V×3.0A≈1.0 kW 的静态值，曾因此误报「正在充电」。
-        val chargingPowerCredible = !carIdle && speed < 3f
-        val realCharging = !carDischarging &&
-            (carCharging || (chargingPowerCredible && (reading.chargePowerKw ?: 0f) > 0.2f))
+        // 实测静止未插枪时充电设备仍留着 345V×0.8A≈0.28 kW 的待机残值。
+        // 所以功率判充电再加三道闸：枪不能明确报「未插枪」、功率要 >0.5 kW、
+        // 而且要连续成立 45 秒（电压电流偶尔抖一下不算）。
+        val gunUnplugged = reading.chargeGunConnected == false
+        val powerCandidate = !carDischarging && !carIdle && !gunUnplugged &&
+            speed < 2f && (reading.chargePowerKw ?: 0f) > 0.5f
+        if (powerCandidate) {
+            if (powerChargingSinceMs == 0L) powerChargingSinceMs = now
+        } else {
+            powerChargingSinceMs = 0L
+        }
+        val powerCharging = powerCandidate && now - powerChargingSinceMs >= 45_000L
+        val realCharging = !carDischarging && (carCharging || powerCharging)
         val socRiseCharging = !carDischarging &&
             !carIdle &&
+            !gunUnplugged &&
             lastSoc >= 0f && soc > lastSoc + 0.35f && speed < 2f
         val chargingNow = cfgNow.sourceType.providesRealVehicleData() &&
             speed < 2f && (realCharging || socRiseCharging)
@@ -495,13 +508,11 @@ class AppCore(context: Context) {
 
     private fun maybeFinishCharge(now: Long, soc: Float, speed: Float, reading: VehicleReading) {
         val current = activeCharge ?: return
-        // 进程重启后先给 20 分钟宽限，避免刚恢复就误判充电结束。
+        // 进程重启后记录会恢复，用记录自己的最后活动时间算空闲，别从头再等。
         if (lastChargeActivityMs == 0L) {
-            lastChargeActivityMs = now
-            return
+            lastChargeActivityMs = current.endMs.coerceAtLeast(current.startMs)
         }
-        // 车机明确说不在充电（结束 / 就绪 / 未充电 / 放电）时，连续 3 分钟就收尾，
-        // 不用再等满 20 分钟的兜底超时。
+        // 车机明确说不在充电（结束 / 就绪 / 未充电 / 放电）时，连续 90 秒就收尾。
         val carSaysNotCharging = reading.chargeBatteryState != null &&
             reading.chargeBatteryState != 1
         if (carSaysNotCharging) {
@@ -511,11 +522,13 @@ class AppCore(context: Context) {
             notChargingSinceMs = 0L
         }
         val endedByCar = notChargingSinceMs > 0L &&
-            now - notChargingSinceMs >= 3 * 60_000L
+            now - notChargingSinceMs >= 90_000L
         val unplugged = reading.chargeGunConnected == false
         val idleMs = now - lastChargeActivityMs
-        if (speed > 5f || idleMs > 20 * 60_000L || endedByCar ||
-            (unplugged && idleMs > 3 * 60_000L)
+        // 记录期间的 SOC 反而掉了 0.5% 以上：肯定没在充电，别让它挂着。
+        val socDropping = soc < current.endSoc - 0.5f && idleMs > 60_000L
+        if (speed > 5f || idleMs > 20 * 60_000L || endedByCar || socDropping ||
+            (unplugged && idleMs > 60_000L)
         ) {
             // 结束时间取最后一次真正在充电的时刻，避免把检测宽限期算进充电时长。
             finishCharge(now, soc, current, endMs = lastChargeActivityMs)
@@ -697,10 +710,7 @@ class AppCore(context: Context) {
             tripAvgSpeed = tracker.avgSpeed(),
             charging = !(reading.chargeBatteryState == 3 || reading.chargeBatteryState == 11) &&
                 ((reading.chargeBatteryState == 1 && snap.speedKmh < 2f) ||
-                    (snap.speedKmh < 3f &&
-                        (reading.chargeBatteryState == null || reading.chargeBatteryState == 1) &&
-                        (reading.chargePowerKw ?: 0f) > 0.2f) ||
-                    now < chargingUntil || activeCharge != null),
+                    now < chargingUntil),
             learnedBaseWhKm = engine.learnedBase(),
             learnedKm = engine.learnedKm(),
             settings = cfg,

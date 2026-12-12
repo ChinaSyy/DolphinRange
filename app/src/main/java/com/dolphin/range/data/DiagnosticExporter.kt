@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.dolphin.range.BuildConfig
 import com.dolphin.range.core.TetherDebug
 import com.dolphin.range.core.UiState
 import java.io.File
@@ -33,6 +34,7 @@ object DiagnosticExporter {
 
         val report = buildString {
             appendLine("海豚续航 诊断日志")
+            appendLine("版本：${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）")
             appendLine("导出时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
             appendLine("设备：${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Android：${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）")
@@ -57,6 +59,13 @@ object DiagnosticExporter {
             appendLine("充电电压：${state.chargeVoltageV} V")
             appendLine("充电电流：${state.chargeCurrentA} A")
             appendLine("BMS 状态：${state.chargeBatteryState}")
+            appendLine("正在充电判定：${state.charging}")
+            appendLine("进行中记录：${state.activeCharge?.let {
+                SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date(it.startMs)) +
+                    " 起 · ${it.startSoc}% → ${it.endSoc}% · ${it.durationMs / 60_000} 分 · " +
+                    "${it.samples.size} 个曲线点 · 最活跃 " +
+                    SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(it.endMs))
+            } ?: "无"}")
             if (ChargeDebug.text.isNotBlank()) {
                 appendLine("-- 车机原始返回值 --")
                 appendLine(ChargeDebug.text)

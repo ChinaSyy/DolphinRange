@@ -229,34 +229,17 @@ class BydSource(context: Context) : VehicleSource {
         // （492=-1、0x32300018=65535、仪表外接=104858），唯一非空的 U×I 约
         // 345V×1A≈0.4kW 并非充电功率，不能拿来判充电，否则会误建充电记录。
         val discharging = batteryState == 3 || batteryState == 11
+        // 车机明确说「未充电 / 充电终止」时，电压电流和功率 FID 上仍可能留着
+        // 345V×0.8A≈0.28 kW 的待机残值（实测 2026-12-12，BMS 15、未插枪），
+        // 这不是充电功率，一律按空值上报，免得充电页显示「正在充电 0.3 kW」。
+        val carIdleState = batteryState == 15 || batteryState == 4
         // 行驶中充电设备也会给出静态残值（实测行驶中 342V×3.0A≈1.0 kW），
         // 而插枪充电时车不可能在跑，所以车速 >2 km/h 一律不认这几项充电功率。
         val moving = speedKmh != null && speedKmh > 2f
-        val chargePower = if (discharging || moving) {
+        val chargePower = if (discharging || moving || carIdleState) {
             null
         } else {
             typedPower ?: computedPower ?: externalPower ?: fidPower
-        }
-        ChargeDebug.set(buildString {
-            appendLine("getChargingPower = ${typedRaw ?: "null"}")
-            appendLine("FID 492(float/int) = ${chargeValues(charging, FID_CHARGE_POWER)}")
-            appendLine("FID 0x32300018 = ${chargeValues(charging, FID_CHARGE_POWER_DD)}")
-            appendLine("电压原始 = ${chargeValues(charging, FID_CHARGE_VOLT)} → $chargeVoltage")
-            appendLine("电流原始 = ${chargeValues(charging, FID_CHARGE_CURRENT)} → $chargeCurrent")
-            appendLine("U×I = ${computedPower ?: "null"} kW")
-            appendLine("仪表外接功率原始 = ${deviceValues(instrument, DEV_INSTRUMENT, FID_INSTRUMENT_EXT_POWER)} → $externalPower")
-            appendLine("BMS 状态 = ${batteryState ?: "null"}，枪状态 = ${rawInt(charging, DEV_CHARGING, FID_GUN_CONNECT_STATE)}，放电判定 = $discharging")
-            appendLine("车速 = ${speedKmh ?: "null"} km/h（行驶中不认充电功率：$moving）")
-            appendLine("最终采用 = ${chargePower ?: "null"} kW（typed=$typedPower, fid=$fidPower${if (discharging) ", 放电中故意不采用 U×I=$computedPower" else ""}）")
-        })
-        val restHour = rawInt(charging, DEV_CHARGING, FID_FULL_REST_HOUR)
-            ?.takeIf { it in 0..24 }
-        val restMinute = rawInt(charging, DEV_CHARGING, FID_FULL_REST_MINUTE)
-            ?.takeIf { it in 0..59 }
-        val remainMin = if (!discharging && (chargePower != null || restHour != null || restMinute != null)) {
-            ((restHour ?: 0) * 60 + (restMinute ?: 0)).takeIf { it > 0 }
-        } else {
-            null
         }
         val gunRaw = rawInt(charging, DEV_CHARGING, FID_GUN_CONNECT_STATE)
         val gunConnected = when (gunRaw) {
@@ -270,6 +253,27 @@ class BydSource(context: Context) : VehicleSource {
             4 -> "交直流双枪"
             5 -> "放电枪"
             else -> null
+        }
+        ChargeDebug.set(buildString {
+            appendLine("getChargingPower = ${typedRaw ?: "null"}")
+            appendLine("FID 492(float/int) = ${chargeValues(charging, FID_CHARGE_POWER)}")
+            appendLine("FID 0x32300018 = ${chargeValues(charging, FID_CHARGE_POWER_DD)}")
+            appendLine("电压原始 = ${chargeValues(charging, FID_CHARGE_VOLT)} → $chargeVoltage")
+            appendLine("电流原始 = ${chargeValues(charging, FID_CHARGE_CURRENT)} → $chargeCurrent")
+            appendLine("U×I = ${computedPower ?: "null"} kW")
+            appendLine("仪表外接功率原始 = ${deviceValues(instrument, DEV_INSTRUMENT, FID_INSTRUMENT_EXT_POWER)} → $externalPower")
+            appendLine("BMS 状态 = ${batteryState ?: "null"}，枪状态 = $gunRaw，放电判定 = $discharging，明确未充电 = $carIdleState")
+            appendLine("车速 = ${speedKmh ?: "null"} km/h（行驶中不认充电功率：$moving）")
+            appendLine("最终采用 = ${chargePower ?: "null"} kW（typed=$typedPower, fid=$fidPower${if (discharging) ", 放电中故意不采用 U×I=$computedPower" else ""}）")
+        })
+        val restHour = rawInt(charging, DEV_CHARGING, FID_FULL_REST_HOUR)
+            ?.takeIf { it in 0..24 }
+        val restMinute = rawInt(charging, DEV_CHARGING, FID_FULL_REST_MINUTE)
+            ?.takeIf { it in 0..59 }
+        val remainMin = if (!discharging && (chargePower != null || restHour != null || restMinute != null)) {
+            ((restHour ?: 0) * 60 + (restMinute ?: 0)).takeIf { it > 0 }
+        } else {
+            null
         }
         val tyrePressures = tirePressuresKpa()
         // 车机行程页的「耗电 kW·h」在 SDK 里没有对应接口：getTotalElecConValue 实测是
