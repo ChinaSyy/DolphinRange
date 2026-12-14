@@ -224,6 +224,8 @@ data class UiState(
     val consumptionWhKm: Float = 0f,
     val tripConsumptionWhKm: Float = 0f,
     val carConsumptionWhKm: Float? = null,
+    /** 车机终身累计电量（kWh），两次读数做差 = 车机电表口径的本趟耗电。 */
+    val carTotalKwh: Float? = null,
     /** true 表示 [tripConsumptionWhKm] 来自车机累计电表做差，而不是 App 用 SOC 估算。 */
     val tripEnergyFromCar: Boolean = false,
     /** 车机统计的本趟累计耗电（Wh），用于和车机行程页「耗电 kW·h」对账。 */

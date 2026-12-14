@@ -681,6 +681,7 @@ class AppCore(context: Context) {
             tripConsumptionWhKm = tripConsumption,
             tripEnergyFromCar = energyFromCar,
             carConsumptionWhKm = reading.carConsumptionWhKm,
+            carTotalKwh = reading.carTotalKwh,
             carTripEnergyWh = reading.carTripEnergyWh,
             powerKw = reading.powerKw,
             speedKmh = snap.speedKmh,

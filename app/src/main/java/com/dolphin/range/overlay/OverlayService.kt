@@ -63,6 +63,11 @@ class OverlayService : Service() {
     private var detailText: TextView? = null
     private var usedText: TextView? = null
     private var tripUsedText: TextView? = null
+    private var drivingText: TextView? = null
+    /** 上一帧车机电表值，用来算「本次上电以来停车段」用了多少电。 */
+    private var prevCarKwh: Float? = null
+    /** 本次上电以来停车段（车速 <1 km/h）累加的耗电（Wh），取车机电表差。 */
+    private var parkWhSinceCar = 0f
     private var tempText: TextView? = null
     private var opacity = 1f
     private var isForeground = false
@@ -263,6 +268,13 @@ class OverlayService : Service() {
             setPadding(0, dp(4f), 0, 0)
             visibility = View.GONE
         }
+        drivingText = TextView(this).apply {
+            text = ""
+            setTextColor(TEXT_SECONDARY)
+            textSize = 13.5f
+            setPadding(0, dp(4f), 0, 0)
+            visibility = View.GONE
+        }
 
         card.addView(topRow)
         card.addView(rangeRow)
@@ -270,12 +282,13 @@ class OverlayService : Service() {
         card.addView(detailText)
         card.addView(tripUsedText)
         card.addView(usedText)
+        card.addView(drivingText)
         card.addView(tempText)
         card.alpha = if (hiddenForApp) 0f else 1f
         card.visibility = if (hiddenForApp) View.GONE else View.VISIBLE
 
         val lp = WindowManager.LayoutParams(
-            dp(216f),
+            dp(228f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             // 不加 LAYOUT_IN_SCREEN：它会让窗口贴在物理屏幕边缘，和接收触摸的坐标不一致，
@@ -468,6 +481,34 @@ class OverlayService : Service() {
         tripUsedText?.text = tripUsed
         tripUsedText?.visibility = if (tripUsed.isEmpty()) View.GONE else View.VISIBLE
         tripUsedText?.setTooltipText(tooltip.takeIf { it.isNotEmpty() })
+
+        // 车机大屏「当前驾驶」那张卡搬到浮窗：里程、时长来自行程跟踪，
+        // 耗电行驶段取车机电表差，停车段（空调/热管理）用车机电表在停车时的增量补上。
+        // 电耗两种口径都写清楚来源，不再出现「两边数字不一样」的误会。
+        val parkWh = if (connected) parkChargeWh(state.carTotalKwh, state.speedKmh) else 0f
+        val driveWh = if (state.tripEnergyFromCar) state.tripEnergyWh + parkWh else state.tripEnergyWh
+        val drivingLines = buildList {
+            if (connected && state.tripDistanceKm >= 0.05f) {
+                val km = fmt(state.tripDistanceKm, 1)
+                val dur = fmtDuration(state.tripDurationMs)
+                val energy = if (driveWh >= 10f) " · ${fmt(driveWh / 1000f, 2)} kWh" else ""
+                add("当前 $km km · $dur$energy")
+                state.carConsumptionWhKm?.takeIf { it > 0.1f }?.let {
+                    add("车机近 50km ${fmt(it / 10f, 1)} kWh/100km")
+                }
+                state.tripConsumptionWhKm?.takeIf { it > 0.1f }?.let {
+                    add("App 估算 ${fmt(it / 10f, 1)} kWh/100km")
+                }
+            }
+        }
+        drivingText?.text = drivingLines.joinToString("\n")
+        drivingText?.visibility = if (drivingLines.isEmpty()) View.GONE else View.VISIBLE
+        if (drivingLines.isNotEmpty()) {
+            // 卡片变高了，先压回屏幕内，免得底部超出屏幕或被裁掉。
+            val card = overlay
+            val lp = params
+            if (card != null && lp != null) card.post { clampIntoScreen(card, lp) }
+        }
         usedText?.visibility = View.GONE
     }
 
@@ -647,6 +688,36 @@ class OverlayService : Service() {
 
     private fun fmt(value: Float, digits: Int): String =
         String.format(Locale.US, "%.${digits}f", value)
+
+    /** 「8 分钟」「1 小时 12 分」，和车机行程页的时长写法保持一致。 */
+    private fun fmtDuration(ms: Long): String {
+        if (ms <= 0L) return "—"
+        val min = (ms / 60_000L).toInt()
+        return when {
+            min < 1 -> "不足 1 分钟"
+            min < 60 -> "$min 分钟"
+            else -> "${min / 60} 小时 ${min % 60} 分"
+        }
+    }
+
+    /**
+     * 本次上电以来停车段用了多少电（Wh），用车机电表差（getTotalElecConValue）算：
+     * 车速 <1 km/h 的采样里，电表每涨 0.1 kWh 就记一笔。车机「当前驾驶」的耗电
+     * 往往只算行驶段，停车开空调这部分要单独补上。
+     */
+    private fun parkChargeWh(carTotalKwh: Float?, speedKmh: Float): Float {
+        val now = carTotalKwh
+        if (now == null) return parkWhSinceCar
+        val prev = prevCarKwh
+        prevCarKwh = now
+        if (prev == null) return parkWhSinceCar
+        if (speedKmh < 1f) {
+            val delta = now - prev
+            // 电表只到 0.1 kWh；涨了才开始充、掉的是下电/校准，都不算停车耗电。
+            if (delta > 0f && delta <= 0.5f) parkWhSinceCar += delta * 1000f
+        }
+        return parkWhSinceCar
+    }
 
     companion object {
         private const val CHANNEL_ID = "dolphin_overlay"
