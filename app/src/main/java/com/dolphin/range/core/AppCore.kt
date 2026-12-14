@@ -62,10 +62,6 @@ class AppCore(context: Context) {
     private var notChargingSinceMs = 0L
     /** 静止时靠充电功率判充电的起始时刻：功率要连续成立一段时间，才开记录。 */
     private var powerChargingSinceMs = 0L
-    /** 本次上电（当前驾驶）以来的累计耗电：行驶 + 停车，按瞬时功率积分。 */
-    private var keyOnEnergyWh = 0f
-    /** 其中停车段（车速 <1 km/h）的耗电，行驶段由 TripTracker 累加，避免重复。 */
-    private var parkEnergyWh = 0f
     /** 自动备份节流：最近一次写入时间和内容，避免重复写同一份数据。 */
     private var lastAutoBackupMs = 0L
     private var lastAutoBackupJson: String? = null
@@ -317,8 +313,6 @@ class AppCore(context: Context) {
         (source as? DemoSource)?.reset()
         val soc = source.reading.value.socPct ?: 72f
         tracker.reset(System.currentTimeMillis(), soc)
-        keyOnEnergyWh = 0f
-        parkEnergyWh = 0f
         _events.tryEmit("演示行程已重置")
     }
 
@@ -339,8 +333,6 @@ class AppCore(context: Context) {
                 tracker.commit(now, cfgNow, cfgNow.sourceType, tracker.currentSoc)
                     ?.let { saveTrip(it) }
                 lastDataMs = 0L
-                keyOnEnergyWh = 0f
-                parkEnergyWh = 0f
             }
             _state.value = _state.value.copy(
                 sourceType = cfgNow.sourceType,
@@ -370,11 +362,6 @@ class AppCore(context: Context) {
             speed > 0.5f -> energyWh = snap.consumptionWhKm * distance
         }
 
-        // 停车时的功率（空调、热管理、大屏）不会走 tracker.add（那里只在行驶时累加），
-        // 所以单独积分一份「本趟停车耗电」，让「当前驾驶」的用电等于真实的整趟用电。
-        keyOnEnergyWh = (keyOnEnergyWh + energyWh).coerceAtLeast(0f)
-        if (speed < 1f) parkEnergyWh += energyWh
-
         // 车机 BMS 的「充电中」最可靠；其次是真实充电功率；都没有时退回 SOC 上升判断。
         // 放电中（状态 3 / 11）一票否决：即便个别功率残值非空，也不许开充电记录。
         // 状态 15（未充电）/ 4（充电终止）也是车机明确表态：静止时不再靠功率残值猜充电。
@@ -402,7 +389,6 @@ class AppCore(context: Context) {
             speed < 2f && (realCharging || socRiseCharging)
         if (chargingNow) {
             tracker.commit(now, cfgNow, cfgNow.sourceType, soc)?.let { saveTrip(it) }
-            parkEnergyWh = 0f
             chargingUntil = now + 45_000L
             trackCharge(now, cfgNow, reading, soc)
         } else {
@@ -666,15 +652,6 @@ class AppCore(context: Context) {
         } else {
             snap.consumptionWhKm
         }
-        // 「当前驾驶」的耗电：车机电表差 → SOC 差 → 行驶积分，再加上停车（空调/热管理）耗电。
-        val driveWh = bydEnergy?.first ?: tripEnergy
-        val currentWh = (driveWh + parkEnergyWh).coerceAtLeast(0f)
-        // 没有行驶、只有停车耗电时，电耗按「总耗电 ÷ 里程」会失真，此时沿用仪表口径。
-        val currentConsumption = if (tripDistance > 0.3f && currentWh / tripDistance in 1f..500f) {
-            currentWh / tripDistance
-        } else {
-            tripConsumption
-        }
         val stale = reading.timestampMs > 0L && now - reading.timestampMs > 30_000L
         val connected = when (cfg.sourceType) {
             SourceType.DEMO, SourceType.MANUAL -> true
@@ -701,10 +678,8 @@ class AppCore(context: Context) {
             remainingFromCar = carRemain != null,
             carSohPct = reading.carSohPct,
             consumptionWhKm = snap.consumptionWhKm,
-            tripConsumptionWhKm = currentConsumption,
+            tripConsumptionWhKm = tripConsumption,
             tripEnergyFromCar = energyFromCar,
-            currentDriveWh = currentWh,
-            parkEnergyWh = parkEnergyWh.coerceAtLeast(0f),
             carConsumptionWhKm = reading.carConsumptionWhKm,
             carTripEnergyWh = reading.carTripEnergyWh,
             powerKw = reading.powerKw,
@@ -804,8 +779,6 @@ class AppCore(context: Context) {
         engine.resetTripTrend()
         val soc = source.reading.value.socPct ?: engine.snapshot().socPct
         tracker.reset(System.currentTimeMillis(), soc)
-        keyOnEnergyWh = 0f
-        parkEnergyWh = 0f
     }
 
     private fun createSource(type: SourceType): VehicleSource = when (type) {

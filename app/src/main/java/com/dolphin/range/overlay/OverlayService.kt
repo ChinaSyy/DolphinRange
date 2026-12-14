@@ -394,13 +394,11 @@ class OverlayService : Service() {
 
         val detail = buildList {
             if (connected && state.charging) add("充电中")
-            // 电耗口径和车机仪表一致：优先车机「最近 50 km 平均电耗」。
-            // 本次行程电耗在短途、开空调停车时会偏离仪表，所以只在读不到车机值时兜底。
+            // 电耗只用车上自己的数据（仪表「最近 50 km 平均电耗」）。
+            // App 自己用「耗电 ÷ 里程」算的短途电耗误差太大，任何设备上都不再显示。
             val carWhKm = state.carConsumptionWhKm
             if (connected && carWhKm != null && carWhKm > 0.1f) {
                 add("近 50km ${fmt(carWhKm / 10f, 1)} kWh/100km")
-            } else if (connected && state.tripConsumptionWhKm > 0.1f) {
-                add("本次 ${fmt(state.tripConsumptionWhKm / 10f, 1)} kWh/100km")
             }
         }.joinToString(" · ")
         detailText?.text = detail
@@ -414,21 +412,43 @@ class OverlayService : Service() {
         tempText?.text = temps
         tempText?.visibility = if (temps.isEmpty()) View.GONE else View.VISIBLE
 
-        // 已用电 = 「当前驾驶」的累计耗电：行驶 + 停车（空调/热管理）都算，
-        // 不是自充电以来。里程来自同一次上电的行程。
-        val tripKwh = if (connected && state.currentDriveWh >= 50f) {
-            state.currentDriveWh / 1000f
+        // 已用电：优先用车机电表（getTotalElecConValue 本次上电前后的差），
+        // 读不到电表才退回 App 自己的积分。里程用本次上电的行程里程。
+        val tripKwh = if (connected) {
+            when {
+                state.tripEnergyFromCar && state.tripEnergyWh > 50f -> state.tripEnergyWh / 1000f
+                state.tripDistanceKm > 0.05f && state.tripConsumptionWhKm > 0.1f ->
+                    state.tripDistanceKm * state.tripConsumptionWhKm / 1000f
+                else -> null
+            }
         } else {
             null
         }
-        val tripUsed = if (tripKwh != null) {
-            val km = if (state.tripDistanceKm > 0.05f) " · ${fmt(state.tripDistanceKm, 1)} km" else ""
-            "已用电 ${fmt(tripKwh, 2)} kWh$km"
+        val tripUsed = if (tripKwh != null && tripKwh >= 0.01f) {
+            "已用电 ${fmt(tripKwh, 2)} kWh"
+            // 本次里程和「电表 / 估算」来源放到长按提示里，避免这一行被截断。
+        } else {
+            ""
+        }
+        val tooltip = if (connected) {
+            val parts = buildList {
+                state.carConsumptionWhKm?.takeIf { it > 0.1f }?.let {
+                    add("仪表电耗 ${fmt(it / 10f, 1)} kWh/100km")
+                }
+                if (tripKwh != null && tripKwh >= 0.01f) {
+                    add("本次耗电 ${fmt(tripKwh, 2)} kWh（${if (state.tripEnergyFromCar) "车机电表差" else "App 估算"}）")
+                    if (state.tripDistanceKm > 0.05f) {
+                        add("本次里程 ${fmt(state.tripDistanceKm, 1)} km")
+                    }
+                }
+            }
+            parts.joinToString("\n")
         } else {
             ""
         }
         tripUsedText?.text = tripUsed
         tripUsedText?.visibility = if (tripUsed.isEmpty()) View.GONE else View.VISIBLE
+        tripUsedText?.setTooltipText(tooltip.takeIf { it.isNotEmpty() })
         usedText?.visibility = View.GONE
     }
 

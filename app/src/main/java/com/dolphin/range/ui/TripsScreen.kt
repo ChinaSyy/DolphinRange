@@ -99,23 +99,14 @@ fun TripsScreen(state: UiState, core: AppCore) {
     val since = remember(trips, sinceMs) {
         segmentStats(trips.filter { it.endMs >= sinceMs })
     }
-    // 「当前驾驶」：里程和电耗都按「这次上电」算。耗电里包含停车开空调/热管理的部分，
-    // 和浮窗「已用电」是同一个数。
-    val currentDriveKwh = if (state.currentDriveWh > 0f) {
-        state.currentDriveWh / 1000f
-    } else {
-        state.tripEnergyWh / 1000f
-    }
-    val currentKm = state.tripDistanceKm.takeIf { it > 0.05f }
     val current = SegmentStat(
         distanceKm = state.tripDistanceKm,
-        energyKwh = currentDriveKwh,
+        energyKwh = state.tripEnergyWh / 1000f,
         durationMs = state.tripDurationMs,
-        consumptionWhKm = when {
-            currentKm != null && currentDriveKwh * 1000f / currentKm in 1f..500f ->
-                currentDriveKwh * 1000f / currentKm
-            state.tripConsumptionWhKm > 0.1f -> state.tripConsumptionWhKm
-            else -> 0f
+        consumptionWhKm = if (state.tripDistanceKm > 0.05f) {
+            state.tripEnergyWh / state.tripDistanceKm
+        } else {
+            0f
         }
     )
     val monthSeg = thisMonth?.let {
@@ -307,21 +298,11 @@ private fun HeroInfo(
             )
         }
         Text(
-            text = "按本机行程记录的平均电耗估算，和首页动态续航口径不同。",
+            text = "按本机记录的平均电耗估算，和首页动态续航口径不同。",
             color = DolphinPalette.Muted,
             fontSize = 11.5.sp,
             lineHeight = 15.sp
         )
-        val carWhKm = state.carConsumptionWhKm
-        if (carWhKm != null && carWhKm > 0.1f) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "仪表口径 · 最近 50 km 平均电耗 ${fmtKwhPer100(carWhKm)}（和仪表盘一致）",
-                color = DolphinPalette.Muted,
-                fontSize = 11.5.sp,
-                lineHeight = 15.sp
-            )
-        }
         Spacer(Modifier.height(14.dp))
         Text("平均电耗", color = DolphinPalette.Muted, fontSize = 11.5.sp)
         Text(
@@ -334,8 +315,8 @@ private fun HeroInfo(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = when {
-                    diff > 0.5f -> "比额定值低 ${fmtKwhPer100(diff)}"
-                    diff < -0.5f -> "比额定值高 ${fmtKwhPer100(-diff)}"
+                    diff > 0.5f -> "比额定值低 ${fmtKwhPer100(diff)} kWh/100km"
+                    diff < -0.5f -> "比额定值高 ${fmtKwhPer100(-diff)} kWh/100km"
                     else -> "与额定值基本一致"
                 },
                 color = if (diff >= -0.5f) DolphinPalette.Green else DolphinPalette.Amber,
