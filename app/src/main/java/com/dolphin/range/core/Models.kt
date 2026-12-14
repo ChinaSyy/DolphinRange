@@ -228,6 +228,10 @@ data class UiState(
     val tripEnergyFromCar: Boolean = false,
     /** 车机统计的本趟累计耗电（Wh），用于和车机行程页「耗电 kW·h」对账。 */
     val carTripEnergyWh: Float? = null,
+    /** 「当前驾驶」的累计耗电（Wh）：行驶耗电 + 停车耗电（空调/热管理），按瞬时功率积分。 */
+    val currentDriveWh: Float = 0f,
+    /** 其中停车段（车速 <1 km/h）的耗电（Wh），用来在界面上说明「含停车耗电」。 */
+    val parkEnergyWh: Float = 0f,
     val powerKw: Float? = null,
     val speedKmh: Float = 0f,
     val ambientC: Float = 22f,

@@ -99,14 +99,23 @@ fun TripsScreen(state: UiState, core: AppCore) {
     val since = remember(trips, sinceMs) {
         segmentStats(trips.filter { it.endMs >= sinceMs })
     }
+    // 「当前驾驶」：里程和电耗都按「这次上电」算。耗电里包含停车开空调/热管理的部分，
+    // 和浮窗「已用电」是同一个数。
+    val currentDriveKwh = if (state.currentDriveWh > 0f) {
+        state.currentDriveWh / 1000f
+    } else {
+        state.tripEnergyWh / 1000f
+    }
+    val currentKm = state.tripDistanceKm.takeIf { it > 0.05f }
     val current = SegmentStat(
         distanceKm = state.tripDistanceKm,
-        energyKwh = state.tripEnergyWh / 1000f,
+        energyKwh = currentDriveKwh,
         durationMs = state.tripDurationMs,
-        consumptionWhKm = if (state.tripDistanceKm > 0.05f) {
-            state.tripEnergyWh / state.tripDistanceKm
-        } else {
-            0f
+        consumptionWhKm = when {
+            currentKm != null && currentDriveKwh * 1000f / currentKm in 1f..500f ->
+                currentDriveKwh * 1000f / currentKm
+            state.tripConsumptionWhKm > 0.1f -> state.tripConsumptionWhKm
+            else -> 0f
         }
     )
     val monthSeg = thisMonth?.let {

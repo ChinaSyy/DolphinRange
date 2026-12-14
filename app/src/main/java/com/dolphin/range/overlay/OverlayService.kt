@@ -61,6 +61,7 @@ class OverlayService : Service() {
     private var infoText: TextView? = null
     private var detailText: TextView? = null
     private var usedText: TextView? = null
+    private var tripUsedText: TextView? = null
     private var tempText: TextView? = null
     private var opacity = 1f
     private var isForeground = false
@@ -252,18 +253,28 @@ class OverlayService : Service() {
             setPadding(0, dp(4f), 0, 0)
             visibility = View.GONE
         }
+        tripUsedText = TextView(this).apply {
+            text = ""
+            setTextColor(TEXT_SECONDARY)
+            textSize = 13.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(4f), 0, 0)
+            visibility = View.GONE
+        }
 
         card.addView(topRow)
         card.addView(rangeRow)
         card.addView(infoText)
         card.addView(detailText)
+        card.addView(tripUsedText)
         card.addView(usedText)
         card.addView(tempText)
         card.alpha = if (hiddenForApp) 0f else 1f
         card.visibility = if (hiddenForApp) View.GONE else View.VISIBLE
 
         val lp = WindowManager.LayoutParams(
-            dp(224f),
+            dp(216f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             // 不加 LAYOUT_IN_SCREEN：它会让窗口贴在物理屏幕边缘，和接收触摸的坐标不一致，
@@ -403,16 +414,22 @@ class OverlayService : Service() {
         tempText?.text = temps
         tempText?.visibility = if (temps.isEmpty()) View.GONE else View.VISIBLE
 
-        // 自上次充电以来已用电量 = 里程 × 电耗。取车机「近 50 km」值优先，和仪表口径一致。
-        val usedWh = when {
-            !connected || state.sinceChargeKm < 0.3f -> null
-            state.carConsumptionWhKm != null && state.carConsumptionWhKm > 0.1f ->
-                state.sinceChargeKm * state.carConsumptionWhKm
-            else -> state.sinceChargeWh
+        // 已用电 = 「当前驾驶」的累计耗电：行驶 + 停车（空调/热管理）都算，
+        // 不是自充电以来。里程来自同一次上电的行程。
+        val tripKwh = if (connected && state.currentDriveWh >= 50f) {
+            state.currentDriveWh / 1000f
+        } else {
+            null
         }
-        val used = if (usedWh != null && usedWh >= 100f) "已用电 ${fmt(usedWh / 1000f, 1)} kWh" else ""
-        usedText?.text = used
-        usedText?.visibility = if (used.isEmpty()) View.GONE else View.VISIBLE
+        val tripUsed = if (tripKwh != null) {
+            val km = if (state.tripDistanceKm > 0.05f) " · ${fmt(state.tripDistanceKm, 1)} km" else ""
+            "已用电 ${fmt(tripKwh, 2)} kWh$km"
+        } else {
+            ""
+        }
+        tripUsedText?.text = tripUsed
+        tripUsedText?.visibility = if (tripUsed.isEmpty()) View.GONE else View.VISIBLE
+        usedText?.visibility = View.GONE
     }
 
     // ---------------------------------------------------------------- 行为
