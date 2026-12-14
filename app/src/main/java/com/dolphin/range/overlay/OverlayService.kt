@@ -60,6 +60,7 @@ class OverlayService : Service() {
     private var rangeText: TextView? = null
     private var infoText: TextView? = null
     private var detailText: TextView? = null
+    private var usedText: TextView? = null
     private var tempText: TextView? = null
     private var opacity = 1f
     private var isForeground = false
@@ -242,17 +243,27 @@ class OverlayService : Service() {
             setPadding(0, dp(4f), 0, 0)
             visibility = View.GONE
         }
+        usedText = TextView(this).apply {
+            text = ""
+            setTextColor(TEXT_SECONDARY)
+            textSize = 13.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(4f), 0, 0)
+            visibility = View.GONE
+        }
 
         card.addView(topRow)
         card.addView(rangeRow)
         card.addView(infoText)
         card.addView(detailText)
+        card.addView(usedText)
         card.addView(tempText)
         card.alpha = if (hiddenForApp) 0f else 1f
         card.visibility = if (hiddenForApp) View.GONE else View.VISIBLE
 
         val lp = WindowManager.LayoutParams(
-            dp(206f),
+            dp(224f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             // 不加 LAYOUT_IN_SCREEN：它会让窗口贴在物理屏幕边缘，和接收触摸的坐标不一致，
@@ -372,8 +383,13 @@ class OverlayService : Service() {
 
         val detail = buildList {
             if (connected && state.charging) add("充电中")
-            if (connected && state.tripConsumptionWhKm > 0.1f) {
-                add("${fmt(state.tripConsumptionWhKm / 10f, 1)} kWh/100km")
+            // 电耗口径和车机仪表一致：优先车机「最近 50 km 平均电耗」。
+            // 本次行程电耗在短途、开空调停车时会偏离仪表，所以只在读不到车机值时兜底。
+            val carWhKm = state.carConsumptionWhKm
+            if (connected && carWhKm != null && carWhKm > 0.1f) {
+                add("近 50km ${fmt(carWhKm / 10f, 1)} kWh/100km")
+            } else if (connected && state.tripConsumptionWhKm > 0.1f) {
+                add("本次 ${fmt(state.tripConsumptionWhKm / 10f, 1)} kWh/100km")
             }
         }.joinToString(" · ")
         detailText?.text = detail
@@ -386,6 +402,17 @@ class OverlayService : Service() {
         }.joinToString(" · ")
         tempText?.text = temps
         tempText?.visibility = if (temps.isEmpty()) View.GONE else View.VISIBLE
+
+        // 自上次充电以来已用电量 = 里程 × 电耗。取车机「近 50 km」值优先，和仪表口径一致。
+        val usedWh = when {
+            !connected || state.sinceChargeKm < 0.3f -> null
+            state.carConsumptionWhKm != null && state.carConsumptionWhKm > 0.1f ->
+                state.sinceChargeKm * state.carConsumptionWhKm
+            else -> state.sinceChargeWh
+        }
+        val used = if (usedWh != null && usedWh >= 100f) "已用电 ${fmt(usedWh / 1000f, 1)} kWh" else ""
+        usedText?.text = used
+        usedText?.visibility = if (used.isEmpty()) View.GONE else View.VISIBLE
     }
 
     // ---------------------------------------------------------------- 行为
