@@ -29,6 +29,7 @@ import com.dolphin.range.DolphinApp
 import com.dolphin.range.MainActivity
 import com.dolphin.range.R
 import com.dolphin.range.core.UiState
+import com.dolphin.range.data.ChargeDebug
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -399,10 +400,17 @@ class OverlayService : Service() {
             val carWhKm = state.carConsumptionWhKm
             if (connected && carWhKm != null && carWhKm > 0.1f) {
                 add("近 50km ${fmt(carWhKm / 10f, 1)} kWh/100km")
+            } else if (connected) {
+                // 车机暂时没给（刚上电、近 50km 数据没攒够），明说一句，而不是留空白。
+                add("近 50km 电耗 —")
             }
         }.joinToString(" · ")
         detailText?.text = detail
         detailText?.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
+        // 长按这一行能看到车机原始返回值，核对该不该等于仪表盘。
+        detailText?.setTooltipText(
+            ChargeDebug.vehicle.takeIf { it.isNotBlank() && connected }
+        )
 
         val temps = buildList {
             if (connected) {
@@ -430,10 +438,21 @@ class OverlayService : Service() {
         } else {
             ""
         }
+        // App 自己积分出来的「本次行程电耗」。
+        // 注意它不是车机数据：行程页「当前驾驶」那个值就是它算的，所以只在长按提示里
+        // 和仪表值并排给出，方便对照，绝不当作车机数据展示。
+        val appWhKm = if (connected && state.tripDistanceKm > 0.3f && state.tripConsumptionWhKm > 0.1f) {
+            state.tripConsumptionWhKm
+        } else {
+            null
+        }
         val tooltip = if (connected) {
             val parts = buildList {
                 state.carConsumptionWhKm?.takeIf { it > 0.1f }?.let {
-                    add("仪表电耗 ${fmt(it / 10f, 1)} kWh/100km")
+                    add("车机近 50km 电耗 ${fmt(it / 10f, 1)} kWh/100km")
+                }
+                appWhKm?.let {
+                    add("App 本次行程 ${fmt(it / 10f, 1)} kWh/100km（自算，仅供参考）")
                 }
                 if (tripKwh != null && tripKwh >= 0.01f) {
                     add("本次耗电 ${fmt(tripKwh, 2)} kWh（${if (state.tripEnergyFromCar) "车机电表差" else "App 估算"}）")

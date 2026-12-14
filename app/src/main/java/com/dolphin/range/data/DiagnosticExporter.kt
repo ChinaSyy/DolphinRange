@@ -72,6 +72,9 @@ object DiagnosticExporter {
             } else {
                 appendLine("（还没有 BYD 直读数据）")
             }
+            if (ChargeDebug.vehicle.isNotBlank()) {
+                appendLine(ChargeDebug.vehicle)
+            }
             appendLine()
             appendLine("== 系统状态（定位网络共享用）==")
             appendLine(if (systemState.isBlank()) "（系统状态读取失败或被限制）" else systemState)

@@ -9,7 +9,16 @@ object ChargeDebug {
     var text: String = ""
         private set
 
+    /** 近 50km 电耗等车辆统计字段的原始返回值，浮窗长按提示和诊断日志都会读它。 */
+    @Volatile
+    var vehicle: String = ""
+        private set
+
     fun set(value: String) {
         text = value
+    }
+
+    fun setVehicle(value: String) {
+        vehicle = value
     }
 }

@@ -345,7 +345,7 @@ private fun ConfidencePill(state: UiState) {
 private fun StatsGrid(state: UiState) {
     // 平均电耗按可信度排序：车机统计值 > 足够长的本次行程 > 当前工况预测。
     val consumption = when {
-        state.carConsumptionWhKm != null ->
+        state.carConsumptionWhKm != null && state.carConsumptionWhKm > 0.1f ->
             state.carConsumptionWhKm to "近 50 km · 车机"
         state.tripDistanceKm >= 3f ->
             state.tripConsumptionWhKm to "本次行程"

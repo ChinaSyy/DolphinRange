@@ -150,9 +150,18 @@ class BydSource(context: Context) : VehicleSource {
         val consumption = callDouble(statistic, "getInstantElecConValue")
             ?.toFloat()
             ?.takeIf { it in 0f..99.9f }
-        val last50 = callDouble(statistic, "getLastElecConPHMValue")
+        val last50Raw = callDouble(statistic, "getLastElecConPHMValue")
+        val last50 = last50Raw
             ?.toFloat()
+            // 车机在「近 50 km 数据还没攒够」或未上电时会回 0 或异常值，
+            // 按空值处理，让界面显示「—」，而不是显示 0.0 让人以为真跑了 0 电耗。
             ?.takeIf { it in 0.5f..99.9f }
+        ChargeDebug.setVehicle(
+            buildString {
+                append("getLastElecConPHMValue 原始 = ${last50Raw ?: "null"}")
+                append(" → ${last50?.let { String.format(Locale.US, "%.1f kWh/100km", it) } ?: "null"}")
+            }
+        )
 
         // 终身累计耗电量（kWh）。单独读出来做差，就是车机电表口径的本趟耗电：
         // 比 SOC 整数百分比细，实测 logcat 里是 6214.9，说明分辨率到 0.1 kWh。
