@@ -81,7 +81,7 @@
 
   <section class="card">
     <div class="row">
-      <span class="pill">v1.6.2</span>
+      <span class="pill">v1.6.3</span>
       <span class="meta"><span class="dot">●</span> 最新版本</span>
     </div>
     <a class="btn" href="../../releases/latest">下载 APK · 11.4 MB</a>
@@ -89,17 +89,18 @@
       安装前请在系统设置里允许「安装未知应用」。<br>
       App 内：设置 → 关于 → 版本更新 → 检查更新。
     </p>
-    <code>SHA-256<br>9003ed4463d64d8b9cf47656597bbcbe1d93564639ecea86f9cf6dfed43ff4cd</code>
+    <code>SHA-256<br>a467c4808d0a16229036a75e57411d3717127577a911cc9548e62329b90325fd</code>
   </section>
 
   <section class="card">
     <h2>这个版本改了什么</h2>
     <ul>
-      <li>车机报未充电 / 充电枪未插时，不再把 345V×0.8A 的待机残值当成充电功率，充电页不再显示「正在充电 0.3 kW」</li>
-      <li>靠功率判充电要求 &gt;0.5 kW 且连续成立 45 秒，避免电压电流抖一下就开始记录</li>
-      <li>存在残留的进行中记录时显示「充电已停止」，不再强行显示正在充电</li>
-      <li>残留记录收尾加快：未插枪 1 分钟、车机说停充 90 秒、记录期间 SOC 反而下降时立即收尾</li>
-      <li>诊断日志新增版本号、充电判定和进行中记录摘要；其余同 1.6.1</li>
+      <li>浮窗电耗改用车上数据：「近 50km 11.5 kWh/100km」取车机 getLastElecConPHMValue，就是仪表盘上的「最近 50 公里平均电耗」；车机还没给出时显示「近 50km 电耗 —」，不再用 App 自算值顶替</li>
+      <li>浮窗新增「已用电 0.30 kWh」：车机电表差，本次上电前后相减</li>
+      <li>浮窗新增「当前 2.8 km · 8 分钟 · 0.35 kWh」：车机行程页「当前驾驶」搬到浮窗，停车开空调的耗电也补上</li>
+      <li>App 自算的百分比单独一行并标注「App 估算」；长按浮窗电耗行可看车机原始值</li>
+      <li>诊断日志新增 getLastElecConPHMValue 原始返回值</li>
+      <li>行程页顶部显示仪表口径电耗，「比额定值低/高」不再重复单位</li>
     </ul>
   </section>
 
