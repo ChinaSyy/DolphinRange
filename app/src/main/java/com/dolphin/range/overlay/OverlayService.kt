@@ -266,7 +266,9 @@ class OverlayService : Service() {
         card.visibility = if (hiddenForApp) View.GONE else View.VISIBLE
 
         val lp = WindowManager.LayoutParams(
-            dp(228f),
+            // 244dp：够放「500.0 km · 4h 10m · 40.0 kWh」这种最长的一行，
+            // 再窄就会折行，浮窗在车机右下角会显得很乱。
+            dp(244f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             // 不加 LAYOUT_IN_SCREEN：它会让窗口贴在物理屏幕边缘，和接收触摸的坐标不一致，
@@ -418,7 +420,14 @@ class OverlayService : Service() {
             if (connected && state.tripDistanceKm >= 0.05f) {
                 val km = fmt(state.tripDistanceKm, 1)
                 val dur = fmtDuration(state.tripDurationMs)
-                val energy = if (driveWh >= 10f) " · ${fmt(driveWh / 1000f, 2)} kWh" else ""
+                // 耗电用一位小数（40.0 kWh），只有不到 10 kWh 时才留两位，
+                // 否则「40.00 kWh」这种长度会把整行挤到第二行去。
+                val energy = if (driveWh >= 10f) {
+                    val kwh = driveWh / 1000f
+                    " · ${fmt(kwh, if (kwh >= 10f) 1 else 2)} kWh"
+                } else {
+                    ""
+                }
                 add("$km km · $dur$energy")
                 state.tripConsumptionWhKm?.takeIf { it > 0.1f }?.let {
                     add("App 估算 ${fmt(it / 10f, 1)} kWh/100km")
@@ -612,14 +621,14 @@ class OverlayService : Service() {
     private fun fmt(value: Float, digits: Int): String =
         String.format(Locale.US, "%.${digits}f", value)
 
-    /** 「8 min」「1 h 12 min」，和车机行程页的时长同义，但用英文缩写省宽度。 */
+    /** 「8 min」「4h 10m」，和车机行程页的时长同义，但压缩成最省宽度的写法。 */
     private fun fmtDuration(ms: Long): String {
         if (ms <= 0L) return "—"
         val min = (ms / 60_000L).toInt()
         return when {
             min < 1 -> "<1 min"
             min < 60 -> "$min min"
-            else -> "${min / 60} h ${min % 60} min"
+            else -> "${min / 60}h ${min % 60}m"
         }
     }
 

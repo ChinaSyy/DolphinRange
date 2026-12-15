@@ -706,7 +706,9 @@ class AppCore(context: Context) {
             trendDeltaKm = snap.trendDeltaKm,
             timeRemainingMin = snap.timeRemainingMin,
             tripDistanceKm = tripDistance,
-            tripEnergyWh = tripEnergy,
+            // 用 robustEnergy（车机电表差优先），让首页、行程页、浮窗的耗电和电耗
+            // 都出自同一个数；以前这里传逐秒积分值，行程页和浮窗会算出两个结果。
+            tripEnergyWh = robustEnergy,
             tripDurationMs = tracker.durationMs(now),
             tripAvgSpeed = tracker.avgSpeed(),
             charging = !(reading.chargeBatteryState == 3 || reading.chargeBatteryState == 11) &&
