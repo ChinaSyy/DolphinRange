@@ -184,7 +184,8 @@ class OverlayService : Service() {
                 cornerRadius = dp(19f).toFloat()
                 setStroke(dp(1.5f), Color.parseColor("#6600A88A"))
             }
-            setPadding(dp(20f), dp(8f), dp(20f), dp(15f))
+            // 左右内边距压到 12dp：以前 20dp 在车机上看着两边空太多，挤掉的是文字宽度。
+            setPadding(dp(12f), dp(8f), dp(12f), dp(15f))
         }
         applyCardBackground()
 
@@ -266,9 +267,9 @@ class OverlayService : Service() {
         card.visibility = if (hiddenForApp) View.GONE else View.VISIBLE
 
         val lp = WindowManager.LayoutParams(
-            // 244dp：够放「500.0 km · 4h 10m · 40.0 kWh」这种最长的一行，
-            // 再窄就会折行，浮窗在车机右下角会显得很乱。
-            dp(244f),
+            // 212dp + 左右各 12dp 内边距：刚好让最长的「500.0 km · 4h 10m · 40.0 kWh」
+            // 贴边放下，卡片不再左右各空一大块。
+            dp(212f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             // 不加 LAYOUT_IN_SCREEN：它会让窗口贴在物理屏幕边缘，和接收触摸的坐标不一致，
