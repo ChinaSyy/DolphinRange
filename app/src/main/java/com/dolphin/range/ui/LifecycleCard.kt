@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -168,6 +169,28 @@ fun LifecycleCard(overlay: OverlayToggle, state: UiState, core: AppCore) {
                 onCheckedChange = { v -> core.updateSettings { it.copy(autoStartEnabled = v) } },
                 colors = switchColors()
             )
+        }
+        // 车机上到底有没有被系统拉起来，只有车机的开机日志知道。
+        // 这里把最近一条自启记录直接摆出来，不用导出诊断日志也能判断。
+        if (s.autoStartEnabled) {
+            val context = LocalContext.current
+            val last = remember(s.autoStartEnabled, overlay.enabled) {
+                runCatching {
+                    com.dolphin.range.boot.BootLog.read(context)
+                        .lineSequence()
+                        .lastOrNull { it.isNotBlank() }
+                        ?.trim()
+                }.getOrNull()
+            }
+            if (last != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "上次记录：$last",
+                    color = DolphinPalette.Muted,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
         }
     }
 }

@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -12,8 +12,8 @@ android {
         applicationId = "com.dolphin.range"
         minSdk = 24
         targetSdk = 36
-        versionCode = 44
-        versionName = "1.6.3"
+        versionCode = 45
+        versionName = "1.6.4"
     }
 
     buildTypes {

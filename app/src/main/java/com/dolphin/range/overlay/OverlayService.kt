@@ -61,8 +61,6 @@ class OverlayService : Service() {
     private var rangeText: TextView? = null
     private var infoText: TextView? = null
     private var detailText: TextView? = null
-    private var usedText: TextView? = null
-    private var tripUsedText: TextView? = null
     private var drivingText: TextView? = null
     /** 上一帧车机电表值，用来算「本次上电以来停车段」用了多少电。 */
     private var prevCarKwh: Float? = null
@@ -250,24 +248,6 @@ class OverlayService : Service() {
             setPadding(0, dp(4f), 0, 0)
             visibility = View.GONE
         }
-        usedText = TextView(this).apply {
-            text = ""
-            setTextColor(TEXT_SECONDARY)
-            textSize = 13.5f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(4f), 0, 0)
-            visibility = View.GONE
-        }
-        tripUsedText = TextView(this).apply {
-            text = ""
-            setTextColor(TEXT_SECONDARY)
-            textSize = 13.5f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(4f), 0, 0)
-            visibility = View.GONE
-        }
         drivingText = TextView(this).apply {
             text = ""
             setTextColor(TEXT_SECONDARY)
@@ -280,8 +260,6 @@ class OverlayService : Service() {
         card.addView(rangeRow)
         card.addView(infoText)
         card.addView(detailText)
-        card.addView(tripUsedText)
-        card.addView(usedText)
         card.addView(drivingText)
         card.addView(tempText)
         card.alpha = if (hiddenForApp) 0f else 1f
@@ -410,12 +388,10 @@ class OverlayService : Service() {
             if (connected && state.charging) add("充电中")
             // 电耗只用车上自己的数据（仪表「最近 50 km 平均电耗」）。
             // App 自己用「耗电 ÷ 里程」算的短途电耗误差太大，任何设备上都不再显示。
+            // 车机没给值时不占一行，避免浮窗上出现「近 50km 电耗 —」这种空壳。
             val carWhKm = state.carConsumptionWhKm
             if (connected && carWhKm != null && carWhKm > 0.1f) {
                 add("近 50km ${fmt(carWhKm / 10f, 1)} kWh/100km")
-            } else if (connected) {
-                // 车机暂时没给（刚上电、近 50km 数据没攒够），明说一句，而不是留空白。
-                add("近 50km 电耗 —")
             }
         }.joinToString(" · ")
         detailText?.text = detail
@@ -433,58 +409,9 @@ class OverlayService : Service() {
         tempText?.text = temps
         tempText?.visibility = if (temps.isEmpty()) View.GONE else View.VISIBLE
 
-        // 已用电：优先用车机电表（getTotalElecConValue 本次上电前后的差），
-        // 读不到电表才退回 App 自己的积分。里程用本次上电的行程里程。
-        val tripKwh = if (connected) {
-            when {
-                state.tripEnergyFromCar && state.tripEnergyWh > 50f -> state.tripEnergyWh / 1000f
-                state.tripDistanceKm > 0.05f && state.tripConsumptionWhKm > 0.1f ->
-                    state.tripDistanceKm * state.tripConsumptionWhKm / 1000f
-                else -> null
-            }
-        } else {
-            null
-        }
-        val tripUsed = if (tripKwh != null && tripKwh >= 0.01f) {
-            "已用电 ${fmt(tripKwh, 2)} kWh"
-            // 本次里程和「电表 / 估算」来源放到长按提示里，避免这一行被截断。
-        } else {
-            ""
-        }
-        // App 自己积分出来的「本次行程电耗」。
-        // 注意它不是车机数据：行程页「当前驾驶」那个值就是它算的，所以只在长按提示里
-        // 和仪表值并排给出，方便对照，绝不当作车机数据展示。
-        val appWhKm = if (connected && state.tripDistanceKm > 0.3f && state.tripConsumptionWhKm > 0.1f) {
-            state.tripConsumptionWhKm
-        } else {
-            null
-        }
-        val tooltip = if (connected) {
-            val parts = buildList {
-                state.carConsumptionWhKm?.takeIf { it > 0.1f }?.let {
-                    add("车机近 50km 电耗 ${fmt(it / 10f, 1)} kWh/100km")
-                }
-                appWhKm?.let {
-                    add("App 本次行程 ${fmt(it / 10f, 1)} kWh/100km（自算，仅供参考）")
-                }
-                if (tripKwh != null && tripKwh >= 0.01f) {
-                    add("本次耗电 ${fmt(tripKwh, 2)} kWh（${if (state.tripEnergyFromCar) "车机电表差" else "App 估算"}）")
-                    if (state.tripDistanceKm > 0.05f) {
-                        add("本次里程 ${fmt(state.tripDistanceKm, 1)} km")
-                    }
-                }
-            }
-            parts.joinToString("\n")
-        } else {
-            ""
-        }
-        tripUsedText?.text = tripUsed
-        tripUsedText?.visibility = if (tripUsed.isEmpty()) View.GONE else View.VISIBLE
-        tripUsedText?.setTooltipText(tooltip.takeIf { it.isNotEmpty() })
-
-        // 车机大屏「当前驾驶」那张卡搬到浮窗：里程、时长来自行程跟踪，
+        // 车机大屏「当前驾驶」那张卡：里程、时长来自行程跟踪，
         // 耗电行驶段取车机电表差，停车段（空调/热管理）用车机电表在停车时的增量补上。
-        // 电耗两种口径都写清楚来源，不再出现「两边数字不一样」的误会。
+        // 下面再跟一行 App 自算的电耗，明确标注「App 估算」，不和车机值混在一起。
         val parkWh = if (connected) parkChargeWh(state.carTotalKwh, state.speedKmh) else 0f
         val driveWh = if (state.tripEnergyFromCar) state.tripEnergyWh + parkWh else state.tripEnergyWh
         val drivingLines = buildList {
@@ -492,10 +419,7 @@ class OverlayService : Service() {
                 val km = fmt(state.tripDistanceKm, 1)
                 val dur = fmtDuration(state.tripDurationMs)
                 val energy = if (driveWh >= 10f) " · ${fmt(driveWh / 1000f, 2)} kWh" else ""
-                add("当前 $km km · $dur$energy")
-                state.carConsumptionWhKm?.takeIf { it > 0.1f }?.let {
-                    add("车机近 50km ${fmt(it / 10f, 1)} kWh/100km")
-                }
+                add("$km km · $dur$energy")
                 state.tripConsumptionWhKm?.takeIf { it > 0.1f }?.let {
                     add("App 估算 ${fmt(it / 10f, 1)} kWh/100km")
                 }
@@ -509,7 +433,6 @@ class OverlayService : Service() {
             val lp = params
             if (card != null && lp != null) card.post { clampIntoScreen(card, lp) }
         }
-        usedText?.visibility = View.GONE
     }
 
     // ---------------------------------------------------------------- 行为
@@ -689,14 +612,14 @@ class OverlayService : Service() {
     private fun fmt(value: Float, digits: Int): String =
         String.format(Locale.US, "%.${digits}f", value)
 
-    /** 「8 分钟」「1 小时 12 分」，和车机行程页的时长写法保持一致。 */
+    /** 「8 min」「1 h 12 min」，和车机行程页的时长同义，但用英文缩写省宽度。 */
     private fun fmtDuration(ms: Long): String {
         if (ms <= 0L) return "—"
         val min = (ms / 60_000L).toInt()
         return when {
-            min < 1 -> "不足 1 分钟"
-            min < 60 -> "$min 分钟"
-            else -> "${min / 60} 小时 ${min % 60} 分"
+            min < 1 -> "<1 min"
+            min < 60 -> "$min min"
+            else -> "${min / 60} h ${min % 60} min"
         }
     }
 
@@ -764,17 +687,18 @@ class OverlayService : Service() {
 
         fun canShow(context: Context): Boolean = Settings.canDrawOverlays(context)
 
-        fun start(context: Context) {
-            if (!Settings.canDrawOverlays(context)) return
+        fun start(context: Context): Boolean {
+            if (!Settings.canDrawOverlays(context)) return false
             val intent = Intent(context, OverlayService::class.java)
-            runCatching {
+            val ok = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {
                     context.startService(intent)
                 }
-            }
-            BackgroundService.ensure(context)
+            }.isSuccess
+            runCatching { BackgroundService.ensure(context) }
+            return ok
         }
 
         /**

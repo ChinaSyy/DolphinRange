@@ -75,6 +75,9 @@ object DiagnosticExporter {
             if (ChargeDebug.vehicle.isNotBlank()) {
                 appendLine(ChargeDebug.vehicle)
             }
+            val bootLog = com.dolphin.range.boot.BootLog.read(context)
+            appendLine("-- 开机自启（最近共 ${bootLog.count { it == '\n' }} 条）--")
+            appendLine(bootLog.ifBlank { "（还没有记录：说明本次开机没收到 BOOT_COMPLETED）" })
             appendLine()
             appendLine("== 系统状态（定位网络共享用）==")
             appendLine(if (systemState.isBlank()) "（系统状态读取失败或被限制）" else systemState)
