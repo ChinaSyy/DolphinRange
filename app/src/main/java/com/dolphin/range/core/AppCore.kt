@@ -638,32 +638,15 @@ class AppCore(context: Context) {
     }
 
     private fun publish(snap: RangeSnapshot, reading: VehicleReading, now: Long) {
-        // 手动输入模式：设置里填了「本次行程」就整段替换跟踪值，
-        // 用来在车机上核对浮窗/行程页在长行程、短行程下的显示（没有真车数据也能看）。
-        val manualSeed = if (cfg.sourceType == SourceType.MANUAL) {
-            cfg.manualTripKm.trim().toFloatOrNull()?.takeIf { it > 0.05f }
-        } else {
-            null
-        }
-        val manualKwh = if (manualSeed != null) {
-            cfg.manualTripKwh.trim().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f
-        } else {
-            0f
-        }
-        val manualDurMs = if (manualSeed != null) {
-            cfg.manualTripMin.trim().toFloatOrNull()?.takeIf { it > 0f }?.let { (it * 60_000f).toLong() }
-        } else {
-            null
-        }
-        val tripDistance = manualSeed ?: tracker.distanceKm
-        val tripEnergy = if (manualSeed != null) manualKwh * 1000f else tracker.energyWh.coerceAtLeast(0f)
+        val tripDistance = tracker.distanceKm
+        val tripEnergy = tracker.energyWh.coerceAtLeast(0f)
         // 短行程里 Z 字积分很容易被几个尖峰带偏。完全按 BYDMate 的 computeKwh：
         //  1) 车机累计电表差（车机自己的口径）；
         //  2) SOC 差 × 容量；
         //  3) 都没有时才用逐秒积分。
         val bydEnergy = tracker.bydmateEnergyWh(cfg, snap.socPct)
-        val robustEnergy = if (manualSeed != null) tripEnergy else bydEnergy?.first ?: tripEnergy
-        val energyFromCar = manualSeed == null && bydEnergy?.second == true
+        val robustEnergy = bydEnergy?.first ?: tripEnergy
+        val energyFromCar = bydEnergy?.second == true
         val tripConsumption = if (tripDistance > 0.3f) {
             (robustEnergy / tripDistance).coerceIn(0f, 500f)
         } else {
@@ -726,7 +709,7 @@ class AppCore(context: Context) {
             // 用 robustEnergy（车机电表差优先），让首页、行程页、浮窗的耗电和电耗
             // 都出自同一个数；以前这里传逐秒积分值，行程页和浮窗会算出两个结果。
             tripEnergyWh = robustEnergy,
-            tripDurationMs = manualDurMs ?: tracker.durationMs(now),
+            tripDurationMs = tracker.durationMs(now),
             tripAvgSpeed = tracker.avgSpeed(),
             charging = !(reading.chargeBatteryState == 3 || reading.chargeBatteryState == 11) &&
                 ((reading.chargeBatteryState == 1 && snap.speedKmh < 2f) ||
@@ -735,10 +718,8 @@ class AppCore(context: Context) {
             learnedKm = engine.learnedKm(),
             settings = cfg,
             trips = tripsCache,
-            // 手动填了「本次行程」时，「自上次充电」也按这组数显示，
-            // 否则同一页会出现「本次行程 500 km / 自上次充电 55 km」这种自相矛盾的数字。
-            sinceChargeKm = if (manualSeed != null) tripDistance else sinceChargeKmForDisplay(tripDistance),
-            sinceChargeWh = if (manualSeed != null) robustEnergy else sinceChargeWhForDisplay(robustEnergy),
+            sinceChargeKm = sinceChargeKmForDisplay(tripDistance),
+            sinceChargeWh = sinceChargeWhForDisplay(robustEnergy),
             sinceChargeSinceMs = sinceChargeSinceMs,
             obdPaired = _state.value.obdPaired
         )

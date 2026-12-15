@@ -17,9 +17,6 @@ class SettingsStore(context: Context) {
             manualTempC = prefs.getFloat("manual_temp", d.manualTempC),
             manualSoc = prefs.getFloat("manual_soc", d.manualSoc),
             manualSpeed = prefs.getFloat("manual_speed", d.manualSpeed),
-            manualTripKm = prefs.getString("manual_trip_km", d.manualTripKm) ?: d.manualTripKm,
-            manualTripKwh = prefs.getString("manual_trip_kwh", d.manualTripKwh) ?: d.manualTripKwh,
-            manualTripMin = prefs.getString("manual_trip_min", d.manualTripMin) ?: d.manualTripMin,
             learningRate = prefs.getFloat("learning_rate", d.learningRate),
             overlayEnabled = prefs.getBoolean("overlay_enabled", d.overlayEnabled),
             overlayOpacity = prefs.getFloat("overlay_opacity", d.overlayOpacity).coerceIn(0f, 1f),
@@ -46,9 +43,6 @@ class SettingsStore(context: Context) {
             .putFloat("manual_temp", s.manualTempC)
             .putFloat("manual_soc", s.manualSoc)
             .putFloat("manual_speed", s.manualSpeed)
-            .putString("manual_trip_km", s.manualTripKm)
-            .putString("manual_trip_kwh", s.manualTripKwh)
-            .putString("manual_trip_min", s.manualTripMin)
             .putFloat("learning_rate", s.learningRate)
             .putBoolean("overlay_enabled", s.overlayEnabled)
             .putFloat("overlay_opacity", s.overlayOpacity)

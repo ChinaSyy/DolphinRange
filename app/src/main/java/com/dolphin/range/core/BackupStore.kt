@@ -165,9 +165,6 @@ object BackupStore {
         .put("manualTemp", s.manualTempC.toDouble())
         .put("manualSoc", s.manualSoc.toDouble())
         .put("manualSpeed", s.manualSpeed.toDouble())
-        .put("manualTripKm", s.manualTripKm)
-        .put("manualTripKwh", s.manualTripKwh)
-        .put("manualTripMin", s.manualTripMin)
         .put("learningRate", s.learningRate.toDouble())
         .put("overlayEnabled", s.overlayEnabled)
         .put("overlayOpacity", s.overlayOpacity.toDouble())
@@ -195,9 +192,6 @@ object BackupStore {
             manualTempC = o.optDouble("manualTemp", d.manualTempC.toDouble()).toFloat(),
             manualSoc = o.optDouble("manualSoc", d.manualSoc.toDouble()).toFloat(),
             manualSpeed = o.optDouble("manualSpeed", d.manualSpeed.toDouble()).toFloat(),
-            manualTripKm = o.optString("manualTripKm", d.manualTripKm),
-            manualTripKwh = o.optString("manualTripKwh", d.manualTripKwh),
-            manualTripMin = o.optString("manualTripMin", d.manualTripMin),
             learningRate = o.optDouble("learningRate", d.learningRate.toDouble()).toFloat(),
             overlayEnabled = o.optBoolean("overlayEnabled", d.overlayEnabled),
             overlayOpacity = o.optDouble("overlayOpacity", d.overlayOpacity.toDouble())

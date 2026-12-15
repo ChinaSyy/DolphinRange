@@ -38,7 +38,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dolphin.range.core.AppCore
-import com.dolphin.range.core.SourceType
 import com.dolphin.range.core.TripRecord
 import com.dolphin.range.core.UiState
 import com.dolphin.range.ui.components.MiniStat
@@ -97,8 +96,9 @@ fun TripsScreen(state: UiState, core: AppCore) {
         val lastEnd = state.charges.maxOfOrNull { it.endMs } ?: 0L
         maxOf(lastEnd, state.activeCharge?.startMs ?: 0L)
     }
-    val manualOverride = state.settings.sourceType == SourceType.MANUAL &&
-        state.settings.manualTripKm.trim().toFloatOrNull()?.let { it > 0.05f } == true
+    val since = remember(trips, sinceMs) {
+        segmentStats(trips.filter { it.endMs >= sinceMs })
+    }
     val current = SegmentStat(
         distanceKm = state.tripDistanceKm,
         energyKwh = state.tripEnergyWh / 1000f,
@@ -109,11 +109,6 @@ fun TripsScreen(state: UiState, core: AppCore) {
             0f
         }
     )
-    // 手动填了「本次行程」时，这一段本来就是测试数据，
-    // 「自充电以来」也直接显示这组数，免得和历史累计混在一起看不懂。
-    val since = if (manualOverride) current else remember(trips, sinceMs) {
-        segmentStats(trips.filter { it.endMs >= sinceMs })
-    }
     val monthSeg = thisMonth?.let {
         SegmentStat(
             distanceKm = it.distanceKm,
