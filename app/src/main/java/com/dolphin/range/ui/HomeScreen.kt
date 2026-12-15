@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -27,7 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -554,9 +560,14 @@ private fun TripCard(state: UiState, core: AppCore) {
 
 @Composable
 private fun SinceChargeCard(state: UiState) {
-    val sinceText = remember(state.sinceChargeSinceMs) {
-        if (state.sinceChargeSinceMs <= 0L) "从开始记录起累计"
-        else SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(state.sinceChargeSinceMs)) + " 之后"
+    val manualOverride = state.settings.sourceType == SourceType.MANUAL &&
+        state.settings.manualTripKm.trim().toFloatOrNull()?.let { it > 0.05f } == true
+    val sinceText = remember(state.sinceChargeSinceMs, manualOverride) {
+        when {
+            manualOverride -> "手动输入"
+            state.sinceChargeSinceMs <= 0L -> "从开始记录起累计"
+            else -> SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(state.sinceChargeSinceMs)) + " 之后"
+        }
     }
     val whPerKm = if (state.sinceChargeKm > 0.5f) state.sinceChargeWh / state.sinceChargeKm else 0f
     SurfaceCard {
@@ -636,5 +647,72 @@ private fun ManualControls(state: UiState, core: AppCore) {
             accent = DolphinPalette.Amber,
             onValueChange = { v -> core.updateSettings { it.copy(manualTempC = v) } }
         )
+
+        // 手动模式没有真车数据，行程跟踪只能跟着滑块一点点攒。
+        // 这里留三个可填的格子，填了就按填的数显示「本次行程」，
+        // 用来核对浮窗和行程页在长行程（500 km / 40 kWh / 250 min）下的排版。
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "本次行程（可选）",
+            color = DolphinPalette.TextSecondary,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "填了就按这里显示浮窗和行程页的里程、耗电、时长；留空则按滑块模拟出的实际值。",
+            color = DolphinPalette.Muted,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumberField(
+                label = "里程 km",
+                value = s.manualTripKm,
+                modifier = Modifier.weight(1f)
+            ) { v -> core.updateSettings { it.copy(manualTripKm = v) } }
+            NumberField(
+                label = "耗电 kWh",
+                value = s.manualTripKwh,
+                modifier = Modifier.weight(1f)
+            ) { v -> core.updateSettings { it.copy(manualTripKwh = v) } }
+            NumberField(
+                label = "时长 min",
+                value = s.manualTripMin,
+                modifier = Modifier.weight(1f)
+            ) { v -> core.updateSettings { it.copy(manualTripMin = v) } }
+        }
     }
+}
+
+@Composable
+private fun NumberField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { raw ->
+            // 只允许数字和一个小数点，避免车机输入法给出奇怪的字符。
+            val cleaned = raw.filter { it.isDigit() || it == '.' }.take(7)
+            onChange(cleaned)
+        },
+        label = { Text(label, fontSize = 10.5.sp, maxLines = 1) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.5.sp),
+        modifier = modifier,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = DolphinPalette.Teal,
+            unfocusedBorderColor = DolphinPalette.Outline,
+            focusedLabelColor = DolphinPalette.Teal,
+            unfocusedLabelColor = DolphinPalette.Muted,
+            cursorColor = DolphinPalette.Teal,
+            focusedTextColor = DolphinPalette.Text,
+            unfocusedTextColor = DolphinPalette.Text
+        )
+    )
 }

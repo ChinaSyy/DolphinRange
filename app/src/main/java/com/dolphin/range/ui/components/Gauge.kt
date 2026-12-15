@@ -44,13 +44,16 @@ fun RangeGauge(
     title: String = "剩余续航",
     subtitle: String? = null
 ) {
+    // 数据每 250ms 刷一次，如果直接拿浮点数当动画目标，表盘就永远在追一个动来动去的数，
+    // 整页会一直 50fps 重绘（车机上很费电，旧机型还会卡）。显示的字本来就是整数，
+    // 取整后再动画：数值不变时动画能停下来，只有真正跳 1 km / 1% 才动一下。
     val range by animateFloatAsState(
-        targetValue = rangeKm,
+        targetValue = rangeKm.roundToInt().toFloat(),
         animationSpec = tween(900, easing = FastOutSlowInEasing),
         label = "range"
     )
     val soc by animateFloatAsState(
-        targetValue = socPct,
+        targetValue = socPct.roundToInt().toFloat(),
         animationSpec = tween(900, easing = FastOutSlowInEasing),
         label = "soc"
     )

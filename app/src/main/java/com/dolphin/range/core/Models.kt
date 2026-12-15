@@ -22,6 +22,13 @@ data class AppSettings(
     val manualTempC: Float = 22f,
     val manualSoc: Float = 68f,
     val manualSpeed: Float = 50f,
+    /**
+     * 手动输入模式下的「本次行程」覆盖值（文本，留空表示按拖动实测）。
+     * 车机上没有真车数据时，用来核对浮窗和行程页在长/短行程下的排版。
+     */
+    val manualTripKm: String = "",
+    val manualTripKwh: String = "",
+    val manualTripMin: String = "",
     val learningRate: Float = 0.6f,
     /** 是否在其他应用上层显示续航浮窗。 */
     val overlayEnabled: Boolean = false,
