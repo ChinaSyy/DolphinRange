@@ -1,8 +1,8 @@
 {
-  "versionCode": 44,
-  "versionName": "1.6.3",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.6.3/DolphinRange-v1.6.3.apk",
-  "sha256": "a467c4808d0a16229036a75e57411d3717127577a911cc9548e62329b90325fd",
-  "sizeBytes": 11928839,
-  "notes": "1. 浮窗电耗改用车上数据：「近 50km 11.5 kWh/100km」取车机 getLastElecConPHMValue（仪表「最近50公里平均电耗」），车机未给出时显示「近 50km 电耗 —」，不再用 App 自算值顶替\n2. 浮窗新增「已用电 x.xx kWh」：车机电表差，本次上电前后相减\n3. 浮窗新增「当前 2.8 km · 8 分钟 · 0.35 kWh」：车机行程页「当前驾驶」搬到浮窗，停车开空调的耗电也补上\n4. App 自算的百分比单独一行并标注「App 估算」；长按浮窗电耗行可看车机原始值\n5. 诊断日志新增 getLastElecConPHMValue 原始返回值\n6. 行程页顶部显示仪表口径电耗，「比额定值低/高」不再重复单位"
+  "versionCode": 49,
+  "versionName": "1.6.8",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinRange/releases/download/v1.6.8/DolphinRange-v1.6.8.apk",
+  "sha256": "84e2d83b8839e41b17bebe013ffe2c97c8b1ff38029e154af201c3f01f44e80e",
+  "sizeBytes": 11620577,
+  "notes": "1. 浮窗精简：去掉「已用电」和重复的「当前」字样，行程行压成一栏（244dp、4h 10m、耗电一位小数），电耗口径统一\n2. 浮窗尺寸收窄：宽度 228→212dp、左右内边距 20→12dp，最长那行刚好放下，卡片不再左右各空一块\n3. 修复开机自启：新增「覆盖安装后自动恢复浮窗」（MY_PACKAGE_REPLACED）；开机恢复失败会在 1 分钟后补一次自检（allow-while-idle），并把最近几次自启记录直接显示在设置页\n4. 表盘数值取整，避免抖动导致持续重绘\n5. 手动输入页去掉调试用的「本次行程」输入（1.6.7 的临时功能已撤回）"
 }
